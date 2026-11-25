@@ -1,0 +1,147 @@
+package com.bahikhata.app.data.repository
+
+import androidx.room.withTransaction
+import com.bahikhata.app.core.common.Result
+import com.bahikhata.app.core.common.runCatchingResult
+import com.bahikhata.app.core.database.BahiKhataDatabase
+import com.bahikhata.app.data.local.entity.InvoiceEntity
+import com.bahikhata.app.data.mapper.toDomain
+import com.bahikhata.app.data.mapper.toEntity
+import com.bahikhata.app.domain.accounting.GstEngine
+import com.bahikhata.app.domain.model.Invoice
+import com.bahikhata.app.domain.model.InvoiceItem
+import com.bahikhata.app.domain.model.InvoiceStatus
+import com.bahikhata.app.domain.model.InvoiceSummary
+import com.bahikhata.app.domain.repository.InvoiceRepository
+import java.util.UUID
+import javax.inject.Inject
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+class InvoiceRepositoryImpl @Inject constructor(
+    private val db: BahiKhataDatabase
+) : InvoiceRepository {
+
+    override fun observeInvoices(businessId: Long): Flow<List<InvoiceSummary>> =
+        db.invoiceDao().observeSummaries(businessId).map { rows ->
+            rows.map { row ->
+                InvoiceSummary(
+                    id = row.id,
+                    invoiceNumber = row.invoiceNumber,
+                    accountName = row.accountName,
+                    grandTotalMinor = row.grandTotalMinor,
+                    status = InvoiceStatus.fromName(row.status),
+                    issueDate = row.issueDate
+                )
+            }
+        }
+
+    override suspend fun getInvoice(invoiceId: Long): Invoice? {
+        val withItems = db.invoiceDao().getInvoiceWithItems(invoiceId) ?: return null
+        val entity = withItems.invoice
+        // Stored row totals stay authoritative; the tax split is re-derived
+        // from the items for display.
+        val display = GstEngine.totals(
+            withItems.items.map { it.toDomain() }.map { item ->
+                GstEngine.computeLine(item, entity.isInterState)
+            }
+        )
+        val items = withItems.items.map { it.toDomain() }
+        val accountName = entity.accountId?.let { db.accountDao().getById(it)?.name }
+        return Invoice(
+            id = entity.id,
+            uuid = entity.uuid,
+            businessId = entity.businessId,
+            accountId = entity.accountId,
+            accountName = accountName,
+            invoiceNumber = entity.invoiceNumber,
+            financialYear = entity.financialYear,
+            issueDate = entity.issueDate,
+            dueDate = entity.dueDate,
+            placeOfSupply = entity.placeOfSupply,
+            isInterState = entity.isInterState,
+            notes = entity.notes,
+            status = InvoiceStatus.fromName(entity.status),
+            items = items,
+            totals = display.copy(
+                subtotalMinor = entity.subtotalMinor,
+                roundOffMinor = entity.roundOffMinor,
+                grandTotalMinor = entity.grandTotalMinor
+            )
+        )
+    }
+
+    override suspend fun createInvoice(
+        businessId: Long,
+        accountId: Long?,
+        issueDate: Long,
+        dueDate: Long?,
+        placeOfSupply: String?,
+        isInterState: Boolean,
+        notes: String?,
+        items: List<InvoiceItem>
+    ): Result<Long> = runCatchingResult {
+        require(items.isNotEmpty()) { "Invoice needs at least one item" }
+        require(items.all { it.description.isNotBlank() }) {
+            "Every item needs a description"
+        }
+        db.businessDao().getById(businessId)
+            ?: throw IllegalArgumentException("Business not found")
+        if (accountId != null) {
+            val account = db.accountDao().getById(accountId)
+                ?: throw IllegalArgumentException("Account not found")
+            require(account.businessId == businessId) {
+                "Account does not belong to this business"
+            }
+        }
+        val prefs = BusinessRepositoryImpl(db).getBusinessPrefs(businessId)
+        val fy = GstEngine.financialYear(issueDate, prefs.fyStartMonth)
+        val (lines, totals) = GstEngine.compute(items, isInterState)
+        db.withTransaction {
+            val sequence = db.invoiceDao().maxSequence(businessId, fy) + 1
+            val invoiceUuid = java.util.UUID.randomUUID().toString()
+            val id = db.invoiceDao().insertInvoice(
+                InvoiceEntity(
+                    uuid = invoiceUuid,
+                    businessId = businessId,
+                    accountId = accountId,
+                    invoiceNumber = GstEngine.invoiceNumber(fy, sequence),
+                    financialYear = fy,
+                    sequence = sequence,
+                    issueDate = issueDate,
+                    dueDate = dueDate,
+                    placeOfSupply = placeOfSupply?.takeIf { it.isNotBlank() },
+                    isInterState = isInterState,
+                    subtotalMinor = totals.subtotalMinor,
+                    taxMinor = totals.taxMinor,
+                    grandTotalMinor = totals.grandTotalMinor,
+                    roundOffMinor = totals.roundOffMinor,
+                    notes = notes?.takeIf { it.isNotBlank() },
+                    status = InvoiceStatus.ISSUED.name
+                )
+            )
+            db.invoiceDao().insertItems(
+                items.mapIndexed { index, item ->
+                    item.toEntity(id).copy(lineTotalMinor = lines[index].lineTotalMinor)
+                }
+            )
+            Outbox.enqueue(
+                db, businessId, Outbox.INVOICE, invoiceUuid, Outbox.CREATE
+            )
+            id
+        }
+    }
+
+    override suspend fun setStatus(invoiceId: Long, status: InvoiceStatus): Result<Unit> =
+        runCatchingResult {
+            val existing = db.invoiceDao().getInvoiceWithItems(invoiceId)
+                ?: throw IllegalArgumentException("Invoice not found")
+            db.withTransaction {
+                db.invoiceDao().setStatus(invoiceId, status.name)
+                Outbox.enqueue(
+                    db, existing.invoice.businessId, Outbox.INVOICE,
+                    existing.invoice.uuid, Outbox.STATUS_CHANGE
+                )
+            }
+        }
+}

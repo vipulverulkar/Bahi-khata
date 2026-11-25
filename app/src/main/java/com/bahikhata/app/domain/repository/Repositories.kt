@@ -1,0 +1,141 @@
+package com.bahikhata.app.domain.repository
+
+import com.bahikhata.app.core.common.Result
+import com.bahikhata.app.domain.model.Account
+import com.bahikhata.app.domain.model.AccountSummary
+import com.bahikhata.app.domain.model.Business
+import com.bahikhata.app.domain.model.Attachment
+import com.bahikhata.app.domain.model.BusinessPrefs
+import com.bahikhata.app.domain.model.Invoice
+import com.bahikhata.app.domain.model.InvoiceItem
+import com.bahikhata.app.domain.model.InvoiceStatus
+import com.bahikhata.app.domain.model.StaffMember
+import com.bahikhata.app.domain.model.StaffRole
+import com.bahikhata.app.domain.model.StockItem
+import com.bahikhata.app.domain.model.StockMovement
+import com.bahikhata.app.domain.model.InvoiceSummary
+import com.bahikhata.app.domain.model.LedgerRow
+import com.bahikhata.app.domain.model.UpiConfig
+import com.bahikhata.app.domain.model.LedgerTransaction
+import com.bahikhata.app.domain.model.PaymentMode
+import com.bahikhata.app.domain.model.TransactionType
+import com.bahikhata.app.core.util.Money
+import kotlinx.coroutines.flow.Flow
+
+interface AccountRepository {
+    fun observeAccounts(businessId: Long): Flow<List<Account>>
+    fun observeAccount(accountId: Long): Flow<Account?>
+    suspend fun getAccount(accountId: Long): Account?
+    suspend fun saveAccount(account: Account): Result<Long>
+    suspend fun archiveAccount(accountId: Long): Result<Unit>
+    suspend fun accountSummary(accountId: Long): Result<AccountSummary>
+    fun searchAccounts(businessId: Long, query: String): Flow<List<Account>>
+    suspend fun countByRelationship(businessId: Long, relationship: String): Int
+}
+
+interface TransactionRepository {
+    fun observeByAccount(accountId: Long): Flow<List<LedgerTransaction>>
+    fun observeRecent(businessId: Long, limit: Int = 20): Flow<List<LedgerTransaction>>
+    suspend fun getTransaction(transactionId: Long): LedgerTransaction?
+    fun observeAttachments(transactionId: Long): Flow<List<Attachment>>
+    suspend fun addAttachment(
+        transactionId: Long,
+        filePath: String,
+        mimeType: String
+    ): Result<Long>
+    suspend fun removeAttachment(attachmentId: Long): Result<Unit>
+    suspend fun recordTransaction(transaction: LedgerTransaction): Result<Long>
+    suspend fun editTransaction(
+        transactionId: Long,
+        amount: Money,
+        type: TransactionType,
+        paymentMode: PaymentMode,
+        transactionDate: Long,
+        description: String?,
+        referenceNumber: String?,
+        notes: String?,
+        reason: String?
+    ): Result<Unit>
+    suspend fun reverseTransaction(transactionId: Long, reason: String?): Result<Long>
+    suspend fun ledger(accountId: Long): Result<List<LedgerRow>>
+    suspend fun transactionsInRange(businessId: Long, from: Long, to: Long): List<LedgerTransaction>
+}
+
+interface BusinessRepository {
+    fun observeBusinesses(): Flow<List<Business>>
+    fun observeBusiness(businessId: Long): Flow<Business?>
+    suspend fun listBusinesses(): List<Business>
+    suspend fun getBusiness(businessId: Long): Business?
+    suspend fun saveBusiness(business: Business): Result<Long>
+    suspend fun archiveBusiness(businessId: Long): Result<Unit>
+    suspend fun getUpiConfig(businessId: Long): UpiConfig?
+    suspend fun saveUpiConfig(businessId: Long, upiId: String, merchantName: String): Result<Unit>
+    suspend fun getBusinessPrefs(businessId: Long): BusinessPrefs
+    suspend fun saveBusinessPrefs(businessId: Long, prefs: BusinessPrefs): Result<Unit>
+}
+
+interface StaffRepository {
+    fun observeStaff(businessId: Long): Flow<List<StaffMember>>
+    suspend fun getStaff(staffId: Long): StaffMember?
+    suspend fun createStaff(
+        businessId: Long,
+        name: String,
+        phone: String?,
+        role: StaffRole,
+        pin: String,
+        assignable: Set<StaffRole>
+    ): Result<Long>
+    suspend fun updateStaff(
+        staffId: Long,
+        name: String,
+        phone: String?,
+        role: StaffRole,
+        assignable: Set<StaffRole>
+    ): Result<Unit>
+    suspend fun resetPin(staffId: Long, newPin: String): Result<Unit>
+    suspend fun archiveStaff(staffId: Long): Result<Unit>
+    suspend fun verifyPin(staffId: Long, pin: String): Boolean
+}
+
+interface StockRepository {
+    fun observeItems(businessId: Long): Flow<List<StockItem>>
+    fun searchItems(businessId: Long, query: String): Flow<List<StockItem>>
+    suspend fun getItem(itemId: Long): StockItem?
+    suspend fun saveItem(item: StockItem): Result<Long>
+    suspend fun archiveItem(itemId: Long): Result<Unit>
+    suspend fun adjustStock(itemId: Long, deltaMilli: Long, reason: String?): Result<Unit>
+    suspend fun movements(itemId: Long): List<StockMovement>
+    suspend fun lowStock(businessId: Long): List<StockItem>
+}
+
+interface InvoiceRepository {
+    fun observeInvoices(businessId: Long): Flow<List<InvoiceSummary>>
+    suspend fun getInvoice(invoiceId: Long): Invoice?
+    suspend fun createInvoice(
+        businessId: Long,
+        accountId: Long?,
+        issueDate: Long,
+        dueDate: Long?,
+        placeOfSupply: String?,
+        isInterState: Boolean,
+        notes: String?,
+        items: List<InvoiceItem>
+    ): Result<Long>
+    suspend fun setStatus(invoiceId: Long, status: InvoiceStatus): Result<Unit>
+}
+
+interface SettingsRepository {
+    suspend fun setActiveBusinessId(id: Long?)
+    fun observeActiveBusinessId(): Flow<Long?>
+    suspend fun getActiveBusinessId(): Long?
+    suspend fun setOnboardingDone(done: Boolean)
+    fun observeOnboardingDone(): Flow<Boolean>
+    suspend fun setLanguage(code: String)
+    fun observeLanguage(): Flow<String>
+    suspend fun setTheme(name: String)
+    fun observeTheme(): Flow<String>
+    fun observeBiometricEnabled(): Flow<Boolean>
+    suspend fun setBiometricEnabled(enabled: Boolean)
+    fun observeAutoBackup(): Flow<Boolean>
+    suspend fun setAutoBackup(enabled: Boolean)
+}

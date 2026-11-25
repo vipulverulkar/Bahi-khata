@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="shared" path="shared/" />
+    <files-path name="shared" path="shared/" />
+    <external-cache-path name="external_shared" path="shared/" />
+    <external-files-path name="external_shared" path="shared/" />
+    <files-path name="receipts" path="receipts/" />
+    <files-path name="logos" path="logos/" />
+</paths>
