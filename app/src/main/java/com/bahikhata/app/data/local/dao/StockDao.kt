@@ -32,6 +32,15 @@ interface StockDao {
     @Query("UPDATE stock_items SET isActive = 0, updatedAt = :now WHERE id = :id")
     suspend fun archive(id: Long, now: Long = System.currentTimeMillis())
 
+    @Query("SELECT * FROM stock_items WHERE businessId = :businessId ORDER BY id ASC")
+    suspend fun listAllByBusiness(businessId: Long): List<StockItemEntity>
+
+    @Query("SELECT * FROM stock_items WHERE uuid = :uuid")
+    suspend fun getItemByUuid(uuid: String): StockItemEntity?
+
+    @Query("SELECT * FROM stock_movements WHERE itemId = :itemId ORDER BY id ASC")
+    suspend fun allMovements(itemId: Long): List<StockMovementEntity>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertMovement(movement: StockMovementEntity): Long
 

@@ -18,6 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.bahikhata.app.core.designsystem.label
+import com.bahikhata.app.domain.model.isInvoiceLinked
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,12 +61,58 @@ fun LedgerScreen(
     val user by viewModel.session.active.collectAsState()
     val context = LocalContext.current
     var showArchiveDialog by remember { mutableStateOf(false) }
+    var reverseTarget by remember { mutableStateOf<Long?>(null) }
+    var reverseReason by remember { mutableStateOf("") }
+
+    reverseTarget?.let { targetId ->
+        AlertDialog(
+            onDismissRequest = { reverseTarget = null },
+            title = { Text(stringResource(R.string.reverse_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.reverse_body))
+                    OutlinedTextField(
+                        value = reverseReason,
+                        onValueChange = { reverseReason = it },
+                        label = { Text(stringResource(R.string.reverse_reason)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.reverseTransaction(targetId, reverseReason)
+                    reverseTarget = null
+                    reverseReason = ""
+                }) { Text(stringResource(R.string.reverse)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { reverseTarget = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
 
     if (showArchiveDialog) {
         AlertDialog(
             onDismissRequest = { showArchiveDialog = false },
             title = { Text(stringResource(R.string.delete_account_title)) },
-            text = { Text(stringResource(R.string.delete_account_body)) },
+            text = {
+                val closingNow = state.rows.lastOrNull()?.runningBalance
+                    ?: state.account?.openingBalance
+                if (closingNow != null && !closingNow.isZero()) {
+                    Text(
+                        stringResource(
+                            R.string.archive_with_balance,
+                            CurrencyFormatter.format(closingNow.abs().paise, state.currencyCode)
+                        )
+                    )
+                } else {
+                    Text(stringResource(R.string.delete_account_body))
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showArchiveDialog = false
@@ -116,6 +164,13 @@ fun LedgerScreen(
             }
         }
         account.phone?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        state.message?.let { msg ->
+            Text(msg, color = MaterialTheme.colorScheme.error)
+            LaunchedEffect(msg) {
+                kotlinx.coroutines.delay(4_000)
+                viewModel.consumeMessage()
+            }
+        }
         val closing = state.rows.lastOrNull()?.runningBalance ?: account.openingBalance
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -171,27 +226,31 @@ fun LedgerScreen(
                     label = stringResource(R.string.date_from),
                     millis = it,
                     onPick = viewModel::setFrom,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    pattern = state.datePattern
                 )
             } ?: DateField(
                 label = stringResource(R.string.date_from),
                 millis = state.rows.firstOrNull()?.transaction?.transactionDate
                     ?: System.currentTimeMillis(),
                 onPick = viewModel::setFrom,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                pattern = state.datePattern
             )
             to?.let {
                 DateField(
                     label = stringResource(R.string.date_to),
                     millis = it,
                     onPick = viewModel::setTo,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    pattern = state.datePattern
                 )
             } ?: DateField(
                 label = stringResource(R.string.date_to),
                 millis = System.currentTimeMillis(),
                 onPick = viewModel::setTo,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                pattern = state.datePattern
             )
         }
         if (query.isNotBlank() || from != null || to != null) {
@@ -202,18 +261,7 @@ fun LedgerScreen(
         }
         // Running balances come from the full history; filters only hide rows.
         val visible = remember(state.rows, query, from, to) {
-            val dayStart = from?.let { DateUtils.startOfDay(it) }
-            val dayEndExclusive = to?.let { DateUtils.startOfDay(it) + 86_400_000L }
-            state.rows.filter { row ->
-                val tx = row.transaction
-                val matchesQuery = query.isBlank() ||
-                    tx.description?.contains(query, ignoreCase = true) == true ||
-                    tx.type.name.contains(query, ignoreCase = true) ||
-                    tx.referenceNumber?.contains(query, ignoreCase = true) == true
-                val afterFrom = dayStart == null || tx.transactionDate >= dayStart
-                val beforeTo = dayEndExclusive == null || tx.transactionDate < dayEndExclusive
-                matchesQuery && afterFrom && beforeTo
-            }
+            LedgerViewModel.filterRows(state.rows, query, from, to)
         }
         if (visible.isEmpty()) {
             EmptyState()
@@ -228,8 +276,9 @@ fun LedgerScreen(
                             ) {
                                 Text(
                                     row.transaction.description
-                                        ?: row.transaction.type.name,
-                                    fontWeight = FontWeight.SemiBold
+                                        ?: row.transaction.type.label(),
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 AmountText(
                                     paise = row.runningBalance.paise,
@@ -255,30 +304,33 @@ fun LedgerScreen(
                                     },
                                     style = MaterialTheme.typography.bodySmall
                                 )
-                                if (!row.transaction.isReversed &&
-                                    row.transaction.type != TransactionType.REVERSAL
-                                ) {
-                                    if (user.can(Permission.EDIT_TXN)) {
-                                        TextButton(
-                                            onClick = {
-                                                onEditTransaction(row.transaction.id)
-                                            }
-                                        ) { Text(stringResource(R.string.edit)) }
-                                    }
-                                    if (user.can(Permission.REVERSE_TXN)) {
-                                        TextButton(
-                                            onClick = {
-                                                viewModel.reverseTransaction(
-                                                    row.transaction.id, null
-                                                )
-                                            }
-                                        ) { Text(stringResource(R.string.reverse)) }
-                                    }
-                                } else {
-                                    Text(
+                                val tx = row.transaction
+                                when {
+                                    tx.isReversed -> Text(
                                         stringResource(R.string.reversed),
                                         style = MaterialTheme.typography.bodySmall
                                     )
+                                    tx.type == TransactionType.REVERSAL -> Text(
+                                        stringResource(R.string.reversal_entry),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    tx.isInvoiceLinked -> Text(
+                                        stringResource(R.string.invoice_entry),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    tx.type == TransactionType.OPENING_BALANCE -> Unit
+                                    else -> Row {
+                                        if (user.can(Permission.EDIT_TXN)) {
+                                            TextButton(
+                                                onClick = { onEditTransaction(tx.id) }
+                                            ) { Text(stringResource(R.string.edit)) }
+                                        }
+                                        if (user.can(Permission.REVERSE_TXN)) {
+                                            TextButton(
+                                                onClick = { reverseTarget = tx.id }
+                                            ) { Text(stringResource(R.string.reverse)) }
+                                        }
+                                    }
                                 }
                             }
                         }

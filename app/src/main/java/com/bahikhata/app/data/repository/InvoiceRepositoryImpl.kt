@@ -1,5 +1,10 @@
 package com.bahikhata.app.data.repository
 
+import com.bahikhata.app.data.local.entity.TransactionEntity
+import com.bahikhata.app.domain.model.InvoiceLink
+import com.bahikhata.app.domain.model.PaymentMode
+import com.bahikhata.app.domain.model.TransactionType
+
 import androidx.room.withTransaction
 import com.bahikhata.app.core.common.Result
 import com.bahikhata.app.core.common.runCatchingResult
@@ -128,19 +133,91 @@ class InvoiceRepositoryImpl @Inject constructor(
             Outbox.enqueue(
                 db, businessId, Outbox.INVOICE, invoiceUuid, Outbox.CREATE
             )
+            // Post the sale to the customer's khata so the invoice amount
+            // shows up as owed. ADJUSTMENT raises a receivable (and lowers
+            // a payable), and is not counted as cash in reports.
+            if (accountId != null && totals.grandTotalMinor > 0) {
+                LedgerWrites.insert(
+                    db,
+                    TransactionEntity(
+                        uuid = java.util.UUID.randomUUID().toString(),
+                        businessId = businessId,
+                        accountId = accountId,
+                        transactionType = TransactionType.ADJUSTMENT.name,
+                        amountMinor = totals.grandTotalMinor,
+                        paymentMode = PaymentMode.OTHER.name,
+                        transactionDate = issueDate,
+                        referenceNumber = GstEngine.invoiceNumber(fy, sequence),
+                        description = "Invoice ${GstEngine.invoiceNumber(fy, sequence)}",
+                        idempotencyKey = InvoiceLink.chargeKey(invoiceUuid)
+                    )
+                )
+            }
             id
         }
     }
 
-    override suspend fun setStatus(invoiceId: Long, status: InvoiceStatus): Result<Unit> =
+    override suspend fun setStatus(
+        invoiceId: Long,
+        status: InvoiceStatus,
+        paymentMode: PaymentMode
+    ): Result<Unit> =
         runCatchingResult {
             val existing = db.invoiceDao().getInvoiceWithItems(invoiceId)
                 ?: throw IllegalArgumentException("Invoice not found")
+            val invoice = existing.invoice
+            val current = InvoiceStatus.fromName(invoice.status)
+            val allowed = when (current) {
+                InvoiceStatus.DRAFT -> setOf(InvoiceStatus.ISSUED, InvoiceStatus.CANCELLED)
+                InvoiceStatus.ISSUED -> setOf(InvoiceStatus.PAID, InvoiceStatus.CANCELLED)
+                InvoiceStatus.PAID -> setOf(InvoiceStatus.CANCELLED)
+                InvoiceStatus.CANCELLED -> emptySet()
+            }
+            require(status in allowed) {
+                "Invoice cannot move from $current to $status"
+            }
             db.withTransaction {
+                val charge = db.transactionDao()
+                    .findByIdempotencyKey(InvoiceLink.chargeKey(invoice.uuid))
+                when (status) {
+                    InvoiceStatus.PAID -> {
+                        // Only post a payment when the charge was posted;
+                        // invoices from before ledger linking have none, and
+                        // a lone payment would understate what is owed.
+                        if (charge != null && !charge.isReversed) {
+                            LedgerWrites.insert(
+                                db,
+                                TransactionEntity(
+                                    uuid = java.util.UUID.randomUUID().toString(),
+                                    businessId = invoice.businessId,
+                                    accountId = charge.accountId,
+                                    transactionType = TransactionType.RECEIVED.name,
+                                    amountMinor = charge.amountMinor,
+                                    paymentMode = paymentMode.name,
+                                    transactionDate = System.currentTimeMillis(),
+                                    referenceNumber = invoice.invoiceNumber,
+                                    description = "Payment for ${invoice.invoiceNumber}",
+                                    idempotencyKey = InvoiceLink.paymentKey(invoice.uuid)
+                                )
+                            )
+                        }
+                    }
+                    InvoiceStatus.CANCELLED -> {
+                        val payment = db.transactionDao()
+                            .findByIdempotencyKey(InvoiceLink.paymentKey(invoice.uuid))
+                        payment?.takeIf { !it.isReversed }?.let {
+                            LedgerWrites.reverse(db, it, "Invoice ${invoice.invoiceNumber} cancelled")
+                        }
+                        charge?.takeIf { !it.isReversed }?.let {
+                            LedgerWrites.reverse(db, it, "Invoice ${invoice.invoiceNumber} cancelled")
+                        }
+                    }
+                    else -> Unit
+                }
                 db.invoiceDao().setStatus(invoiceId, status.name)
                 Outbox.enqueue(
-                    db, existing.invoice.businessId, Outbox.INVOICE,
-                    existing.invoice.uuid, Outbox.STATUS_CHANGE
+                    db, invoice.businessId, Outbox.INVOICE,
+                    invoice.uuid, Outbox.STATUS_CHANGE
                 )
             }
         }

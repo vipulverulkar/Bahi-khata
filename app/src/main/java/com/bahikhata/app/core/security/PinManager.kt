@@ -35,36 +35,86 @@ class PinManager @Inject constructor(
         prefs.edit()
             .putString(KEY_HASH, PinHasher.hash(pin, salt))
             .putString(KEY_SALT, PinHasher.encodeSalt(salt))
-            .putInt(KEY_ATTEMPTS, 0)
-            .putLong(KEY_LOCK_UNTIL, 0L)
             .apply()
+        recordSuccess(OWNER)
         return true
     }
 
     fun verify(pin: String): PinResult {
-        val now = System.currentTimeMillis()
-        val lockedUntil = prefs.getLong(KEY_LOCK_UNTIL, 0L)
-        if (now < lockedUntil) return PinResult.Locked(lockedUntil - now)
+        lockedFor(OWNER)?.let { return PinResult.Locked(it) }
         val stored = prefs.getString(KEY_HASH, null)
             ?: return PinResult.NotSet
         val saltString = prefs.getString(KEY_SALT, null)
             ?: return PinResult.NotSet
         val salt = PinHasher.decodeSalt(saltString)
         return if (PinHasher.hash(pin, salt) == stored) {
-            prefs.edit().putInt(KEY_ATTEMPTS, 0).apply()
+            recordSuccess(OWNER)
             PinResult.Ok
         } else {
-            val attempts = prefs.getInt(KEY_ATTEMPTS, 0) + 1
-            if (attempts >= Constants.MAX_PIN_ATTEMPTS) {
-                prefs.edit()
-                    .putInt(KEY_ATTEMPTS, 0)
-                    .putLong(KEY_LOCK_UNTIL, now + Constants.PIN_LOCKOUT_MILLIS)
-                    .apply()
-                PinResult.Locked(Constants.PIN_LOCKOUT_MILLIS)
-            } else {
-                prefs.edit().putInt(KEY_ATTEMPTS, attempts).apply()
-                PinResult.Wrong(Constants.MAX_PIN_ATTEMPTS - attempts)
-            }
+            recordFailure(OWNER)
+        }
+    }
+
+    /**
+     * Throttling for staff PINs (same policy as the owner PIN). Call
+     * [staffLockedFor] before checking a PIN, then [recordStaffResult].
+     */
+    fun staffLockedFor(staffId: Long): Long? = lockedFor("staff_$staffId")
+
+    fun recordStaffResult(staffId: Long, ok: Boolean): PinResult =
+        if (ok) {
+            recordSuccess("staff_$staffId")
+            PinResult.Ok
+        } else {
+            recordFailure("staff_$staffId")
+        }
+
+    /** Remaining lockout in ms, or null if attempts are allowed now. */
+    private fun lockedFor(scope: String): Long? {
+        val now = System.currentTimeMillis()
+        val lastFail = prefs.getLong("${scope}_$KEY_LAST_FAIL", 0L)
+        var lockedUntil = prefs.getLong("${scope}_$KEY_LOCK_UNTIL", 0L)
+        if (now < lastFail) {
+            // The clock moved backwards: keep the remaining lockout relative
+            // to "now" instead of letting a clock change unlock the PIN.
+            lockedUntil = now + (lockedUntil - lastFail).coerceAtLeast(0L)
+            prefs.edit()
+                .putLong("${scope}_$KEY_LAST_FAIL", now)
+                .putLong("${scope}_$KEY_LOCK_UNTIL", lockedUntil)
+                .apply()
+        }
+        return (lockedUntil - now).takeIf { it > 0 }
+    }
+
+    private fun recordSuccess(scope: String) {
+        prefs.edit()
+            .putInt("${scope}_$KEY_ATTEMPTS", 0)
+            .putInt("${scope}_$KEY_LOCKOUTS", 0)
+            .putLong("${scope}_$KEY_LOCK_UNTIL", 0L)
+            .apply()
+    }
+
+    /** Each lockout doubles (1, 2, 4 ... min), capped at one hour. */
+    private fun recordFailure(scope: String): PinResult {
+        val now = System.currentTimeMillis()
+        val attempts = prefs.getInt("${scope}_$KEY_ATTEMPTS", 0) + 1
+        return if (attempts >= Constants.MAX_PIN_ATTEMPTS) {
+            val lockouts = prefs.getInt("${scope}_$KEY_LOCKOUTS", 0)
+            val duration = (Constants.PIN_LOCKOUT_MILLIS shl lockouts.coerceAtMost(6))
+                .coerceAtMost(MAX_LOCKOUT_MILLIS)
+            prefs.edit()
+                .putInt("${scope}_$KEY_ATTEMPTS", 0)
+                .putInt("${scope}_$KEY_LOCKOUTS", lockouts + 1)
+                .putLong("${scope}_$KEY_LAST_FAIL", now)
+                .putLong("${scope}_$KEY_LOCK_UNTIL", now + duration)
+                .apply()
+            PinResult.Locked(duration)
+        } else {
+            prefs.edit()
+                .putInt("${scope}_$KEY_ATTEMPTS", attempts)
+                .putLong("${scope}_$KEY_LAST_FAIL", now)
+                .apply()
+            PinResult.Wrong(Constants.MAX_PIN_ATTEMPTS - attempts)
         }
     }
 
@@ -77,6 +127,10 @@ class PinManager @Inject constructor(
         const val KEY_SALT = "pin_salt"
         const val KEY_ATTEMPTS = "pin_attempts"
         const val KEY_LOCK_UNTIL = "pin_lock_until"
+        const val KEY_LOCKOUTS = "pin_lockouts"
+        const val KEY_LAST_FAIL = "pin_last_fail"
+        const val OWNER = "owner"
+        const val MAX_LOCKOUT_MILLIS = 60L * 60_000L
     }
 }
 

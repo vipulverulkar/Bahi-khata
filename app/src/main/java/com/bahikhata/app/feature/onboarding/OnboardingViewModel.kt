@@ -27,7 +27,8 @@ sealed interface SplashDecision {
 class OnboardingViewModel @Inject constructor(
     private val prefs: PreferencesManager,
     private val pinManager: PinManager,
-    private val db: BahiKhataDatabase
+    private val db: BahiKhataDatabase,
+    private val session: com.bahikhata.app.core.security.StaffSession
 ) : ViewModel() {
 
     private val _decision = MutableStateFlow<SplashDecision>(SplashDecision.Loading)
@@ -39,7 +40,12 @@ class OnboardingViewModel @Inject constructor(
             _decision.value = when {
                 !done -> SplashDecision.Onboarding
                 pinManager.isPinSet() -> SplashDecision.Locked
-                else -> SplashDecision.Home
+                else -> {
+                    // No PIN means nothing to unlock: the owner is signed in,
+                    // otherwise every permission-gated action stays hidden.
+                    session.signIn(com.bahikhata.app.domain.model.ActiveUser.Owner)
+                    SplashDecision.Home
+                }
             }
         }
     }
@@ -70,7 +76,11 @@ class OnboardingViewModel @Inject constructor(
         return businessId
     }
 
-    suspend fun finishOnboarding() = prefs.setOnboardingDone(true)
+    suspend fun finishOnboarding() {
+        prefs.setOnboardingDone(true)
+        // The person who just set up the app is the owner.
+        session.signIn(com.bahikhata.app.domain.model.ActiveUser.Owner)
+    }
 
     fun savePin(pin: String): Boolean = pinManager.setPin(pin)
 }

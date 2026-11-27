@@ -133,17 +133,22 @@ fun InvoiceDetailScreen(
             onClick = { viewModel.sharePdf(context) },
             modifier = Modifier.fillMaxWidth()
         ) { Text(stringResource(R.string.download_pdf)) }
-        if (invoice.status == InvoiceStatus.ISSUED &&
-            user.can(Permission.MANAGE_INVOICE_STATUS)
+        state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (user.can(Permission.MANAGE_INVOICE_STATUS) &&
+            (invoice.status == InvoiceStatus.ISSUED || invoice.status == InvoiceStatus.PAID)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = { viewModel.setStatus(InvoiceStatus.PAID) },
-                    modifier = Modifier.weight(1f)
-                ) { Text(stringResource(R.string.mark_paid)) }
+                if (invoice.status == InvoiceStatus.ISSUED) {
+                    OutlinedButton(
+                        onClick = { viewModel.setStatus(InvoiceStatus.PAID) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(stringResource(R.string.mark_paid)) }
+                }
+                // Cancelling reverses the linked khata entries (charge and,
+                // if recorded, the payment).
                 OutlinedButton(
                     onClick = { viewModel.setStatus(InvoiceStatus.CANCELLED) },
                     modifier = Modifier.weight(1f)

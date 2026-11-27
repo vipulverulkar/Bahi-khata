@@ -29,6 +29,13 @@ interface AccountRepository {
     suspend fun saveAccount(account: Account): Result<Long>
     suspend fun archiveAccount(accountId: Long): Result<Unit>
     suspend fun accountSummary(accountId: Long): Result<AccountSummary>
+    /**
+     * Live summaries (closing balance, totals) for every active account of a
+     * business. Re-emits when accounts OR transactions change.
+     */
+    fun observeAccountSummaries(businessId: Long): Flow<List<AccountSummary>>
+    /** True when the account has any ledger entries. */
+    suspend fun hasTransactions(accountId: Long): Boolean
     fun searchAccounts(businessId: Long, query: String): Flow<List<Account>>
     suspend fun countByRelationship(businessId: Long, relationship: String): Int
 }
@@ -58,6 +65,10 @@ interface TransactionRepository {
     ): Result<Unit>
     suspend fun reverseTransaction(transactionId: Long, reason: String?): Result<Long>
     suspend fun ledger(accountId: Long): Result<List<LedgerRow>>
+    /** Live ledger rows; re-emits when the account or its entries change. */
+    fun observeLedger(accountId: Long): Flow<List<LedgerRow>>
+    /** Live transactions of a business in [from, to] (inclusive). */
+    fun observeInRange(businessId: Long, from: Long, to: Long): Flow<List<LedgerTransaction>>
     suspend fun transactionsInRange(businessId: Long, from: Long, to: Long): List<LedgerTransaction>
 }
 
@@ -121,7 +132,15 @@ interface InvoiceRepository {
         notes: String?,
         items: List<InvoiceItem>
     ): Result<Long>
-    suspend fun setStatus(invoiceId: Long, status: InvoiceStatus): Result<Unit>
+    /**
+     * Allowed transitions: ISSUED -> PAID | CANCELLED, PAID -> CANCELLED.
+     * Linked ledger entries are recorded or reversed in the same transaction.
+     */
+    suspend fun setStatus(
+        invoiceId: Long,
+        status: InvoiceStatus,
+        paymentMode: PaymentMode = PaymentMode.CASH
+    ): Result<Unit>
 }
 
 interface SettingsRepository {
@@ -138,4 +157,6 @@ interface SettingsRepository {
     suspend fun setBiometricEnabled(enabled: Boolean)
     fun observeAutoBackup(): Flow<Boolean>
     suspend fun setAutoBackup(enabled: Boolean)
+    fun observeSecureScreen(): Flow<Boolean>
+    suspend fun setSecureScreen(enabled: Boolean)
 }

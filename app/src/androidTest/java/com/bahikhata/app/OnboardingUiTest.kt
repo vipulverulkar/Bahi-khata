@@ -54,7 +54,8 @@ class OnboardingUiTest {
     private fun viewModel() = OnboardingViewModel(
         PreferencesManager(harness.context),
         PinManager(harness.context),
-        harness.db
+        harness.db,
+        com.bahikhata.app.core.security.StaffSession()
     ).also { vmStore.put("vm${vmIndex++}", it) }
 
     @Test
@@ -82,8 +83,9 @@ class OnboardingUiTest {
         }
         composeRule.onNodeWithText("हिन्दी").performClick()
         composeRule.onNodeWithText("Get Started").performClick()
-        composeRule.waitForIdle()
-        assert(navigated)
+        // The language is saved on a DataStore (IO) coroutine before onDone
+        // runs; waitForIdle() doesn't wait for that, so poll instead.
+        composeRule.waitUntil(timeoutMillis = 5_000) { navigated }
         val language = runBlocking {
             PreferencesManager(harness.context).observeLanguage().first()
         }

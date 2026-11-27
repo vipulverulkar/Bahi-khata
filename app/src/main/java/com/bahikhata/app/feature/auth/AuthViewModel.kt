@@ -27,6 +27,8 @@ sealed interface LockState {
     data class Error(val message: String) : LockState
     data class LockedOut(val retryInMillis: Long) : LockState
     data object Unlocked : LockState
+    /** Owner proved identity with biometrics and must choose a new PIN. */
+    data object ChooseNewPin : LockState
 }
 
 @HiltViewModel
@@ -102,25 +104,68 @@ class AuthViewModel @Inject constructor(
 
     private fun unlockStaff(staffId: Long, pin: String, wrongMsg: String) {
         viewModelScope.launch {
+            pinManager.staffLockedFor(staffId)?.let {
+                _state.value = LockState.LockedOut(it)
+                return@launch
+            }
             val member = staff.getStaff(staffId)
             if (member == null || !member.isActive) {
                 _state.value = LockState.Error(wrongMsg)
                 return@launch
             }
-            if (staff.verifyPin(staffId, pin)) {
-                session.signIn(
-                    ActiveUser.Staff(
-                        id = member.id,
-                        name = member.name,
-                        role = member.role,
-                        businessId = member.businessId
+            val ok = staff.verifyPin(staffId, pin)
+            when (val result = pinManager.recordStaffResult(staffId, ok)) {
+                PinResult.Ok -> {
+                    session.signIn(
+                        ActiveUser.Staff(
+                            id = member.id,
+                            name = member.name,
+                            role = member.role,
+                            businessId = member.businessId
+                        )
                     )
-                )
-                _state.value = LockState.Unlocked
-            } else {
-                _state.value = LockState.Error(wrongMsg)
+                    _state.value = LockState.Unlocked
+                }
+                is PinResult.Wrong -> _state.value =
+                    LockState.Error("$wrongMsg (${result.remainingAttempts})")
+                is PinResult.Locked -> _state.value = LockState.LockedOut(result.retryInMillis)
+                PinResult.NotSet -> _state.value = LockState.Error(wrongMsg)
             }
         }
+    }
+
+    /** Biometric re-authentication for a forgotten owner PIN. */
+    fun biometricResetSuccess() {
+        _state.value = LockState.ChooseNewPin
+    }
+
+    /** Only reachable after [biometricResetSuccess]. */
+    fun setNewPin(pin: String, confirm: String, mismatchMsg: String) {
+        if (_state.value != LockState.ChooseNewPin) return
+        if (pin != confirm || !pinManager.setPin(pin)) {
+            _state.value = LockState.ChooseNewPin
+            _resetError.value = mismatchMsg
+            return
+        }
+        _resetError.value = null
+        session.signIn(ActiveUser.Owner)
+        _state.value = LockState.Unlocked
+    }
+
+    private val _resetError = MutableStateFlow<String?>(null)
+    val resetError: StateFlow<String?> = _resetError
+
+    /** Last resort for a forgotten PIN: wipes all app data (process exits). */
+    fun eraseAllData(context: android.content.Context) {
+        val am = context.getSystemService(android.content.Context.ACTIVITY_SERVICE)
+            as android.app.ActivityManager
+        am.clearApplicationUserData()
+    }
+
+    /** Lets the lock screen restart cleanly after a relock. */
+    fun reset() {
+        _state.value = LockState.Idle
+        _selectedStaffId.value = null
     }
 
     fun biometricSuccess() {

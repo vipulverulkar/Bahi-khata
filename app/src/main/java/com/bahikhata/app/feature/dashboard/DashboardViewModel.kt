@@ -44,12 +44,12 @@ class DashboardViewModel @Inject constructor(
             if (businessId == null) {
                 flowOf(DashboardUiState(isLoading = false))
             } else {
+                val todayStart = DateUtils.startOfToday()
                 combine(
                     businesses.observeBusiness(businessId),
-                    transactions.observeRecent(businessId, 10)
-                ) { business, recent ->
-                    val todayStart = DateUtils.startOfToday()
-                    val summary = summaryUseCase(businessId, todayStart, todayStart + 86_400_000L)
+                    transactions.observeRecent(businessId, 10),
+                    summaryUseCase.observe(businessId, todayStart, todayStart + 86_400_000L - 1)
+                ) { business, recent, summary ->
                     val prefs = businesses.getBusinessPrefs(businessId)
                     DashboardUiState(
                         businessName = business?.name.orEmpty(),

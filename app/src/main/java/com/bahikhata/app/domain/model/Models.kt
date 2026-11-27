@@ -123,3 +123,22 @@ data class DashboardSummary(
     val todayReceived: Money,
     val todayPaid: Money
 )
+
+/**
+ * Ledger entries created by an invoice carry a well-known idempotency key so
+ * they can be found again (to reverse on cancel) and protected from direct
+ * edits: they change only through the invoice.
+ */
+object InvoiceLink {
+    const val CHARGE_PREFIX = "invoice:"
+    const val PAYMENT_PREFIX = "invoice-paid:"
+
+    fun chargeKey(invoiceUuid: String) = CHARGE_PREFIX + invoiceUuid
+    fun paymentKey(invoiceUuid: String) = PAYMENT_PREFIX + invoiceUuid
+}
+
+/** True for entries owned by an invoice (charge or payment). */
+val LedgerTransaction.isInvoiceLinked: Boolean
+    get() = idempotencyKey?.let {
+        it.startsWith(InvoiceLink.CHARGE_PREFIX) || it.startsWith(InvoiceLink.PAYMENT_PREFIX)
+    } == true

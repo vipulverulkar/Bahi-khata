@@ -79,21 +79,23 @@ class AccountsViewModel @Inject constructor(
         ) { businessId, q, f, s -> AccountListParams(businessId, q, f, s) }
             .flatMapLatest { (businessId, q, f, sort) ->
                 if (businessId == null) return@flatMapLatest flowOf(emptyList())
-                val base = if (q.isBlank()) accounts.observeAccounts(businessId)
-                else accounts.searchAccounts(businessId, q.trim())
-                base.map { list ->
-                    val filtered =
-                        if (f == null) list else list.filter { it.relationshipType == f }
-                    val items = filtered.map { acc ->
-                        val summary =
-                            accounts.accountSummary(acc.id) as? Result.Success
-                        AccountListItem(
-                            account = acc,
-                            closingBalance = summary?.data?.closingBalance
-                                ?: acc.openingBalance,
-                            lastTransactionDate = summary?.data?.lastTransactionDate
-                        )
-                    }
+                // One live query for all balances (accounts + transactions),
+                // so the list updates as soon as an entry is saved.
+                val idsFlow = if (q.isBlank()) flowOf(null)
+                else accounts.searchAccounts(businessId, q.trim()).map { list ->
+                    list.map { it.id }.toSet()
+                }
+                combine(accounts.observeAccountSummaries(businessId), idsFlow) { summaries, ids ->
+                    val items = summaries
+                        .filter { ids == null || it.account.id in ids }
+                        .filter { f == null || it.account.relationshipType == f }
+                        .map {
+                            AccountListItem(
+                                account = it.account,
+                                closingBalance = it.closingBalance,
+                                lastTransactionDate = it.lastTransactionDate
+                            )
+                        }
                     if (sort) items.sortedByDescending {
                         kotlin.math.abs(it.closingBalance.paise)
                     } else items
@@ -131,12 +133,24 @@ class AddEditAccountViewModel @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    /** Account type is locked once entries exist (it would flip history). */
+    private val _hasTransactions = MutableStateFlow(false)
+    val hasTransactions: StateFlow<Boolean> = _hasTransactions
+
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving
+
     init {
         if (accountId > 0) {
             viewModelScope.launch {
                 _existing.value = accounts.getAccount(accountId)
+                _hasTransactions.value = accounts.hasTransactions(accountId)
             }
         }
+    }
+
+    fun showError(message: String) {
+        _error.value = message
     }
 
     fun save(
@@ -149,11 +163,32 @@ class AddEditAccountViewModel @Inject constructor(
         notes: String?,
         onSaved: () -> Unit
     ) {
+        if (_saving.value) return
+        _saving.value = true
         viewModelScope.launch {
+            try {
+                saveInternal(name, relationship, phone, email, address, openingPaise, notes, onSaved)
+            } finally {
+                _saving.value = false
+            }
+        }
+    }
+
+    private suspend fun saveInternal(
+        name: String,
+        relationship: RelationshipType,
+        phone: String?,
+        email: String?,
+        address: String?,
+        openingPaise: Long,
+        notes: String?,
+        onSaved: () -> Unit
+    ) {
+        run {
             val businessId = settings.getActiveBusinessId()
             if (businessId == null) {
                 _error.value = "No active business"
-                return@launch
+                return
             }
             val current = _existing.value
             val result = accounts.saveAccount(

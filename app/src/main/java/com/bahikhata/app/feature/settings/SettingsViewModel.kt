@@ -55,6 +55,14 @@ class SettingsViewModel @Inject constructor(
         settings.observeAutoBackup()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val secureScreen: StateFlow<Boolean> =
+        settings.observeSecureScreen()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setSecureScreen(enabled: Boolean) {
+        viewModelScope.launch { settings.setSecureScreen(enabled) }
+    }
+
     private val _prefs = MutableStateFlow(BusinessPrefs())
     val prefs: StateFlow<BusinessPrefs> = _prefs
 

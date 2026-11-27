@@ -24,6 +24,7 @@ import dagger.hilt.android.AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
     private val settingsViewModel: SettingsViewModel by viewModels()
+    private val lockViewModel: com.bahikhata.app.feature.auth.AppLockViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Required before super.onCreate so windows draw edge-to-edge on
@@ -32,6 +33,20 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val theme by settingsViewModel.theme.collectAsState()
+            val secure by settingsViewModel.secureScreen.collectAsState()
+            // Keep balances out of the recent-apps preview and screenshots
+            // unless the owner turned this off.
+            DisposableEffect(secure) {
+                if (secure) {
+                    window.setFlags(
+                        android.view.WindowManager.LayoutParams.FLAG_SECURE,
+                        android.view.WindowManager.LayoutParams.FLAG_SECURE
+                    )
+                } else {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
+                onDispose { }
+            }
             val darkTheme = theme.isDark(this)
             // Keep status/navigation icons contrasting with the theme,
             // including when the user switches themes at runtime.
@@ -52,5 +67,16 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        lockViewModel.onForegrounded()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Rotation also stops the activity; it is not "leaving the app".
+        if (!isChangingConfigurations) lockViewModel.onBackgrounded()
     }
 }

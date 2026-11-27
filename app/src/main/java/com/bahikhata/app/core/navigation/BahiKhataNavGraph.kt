@@ -1,5 +1,6 @@
 package com.bahikhata.app.core.navigation
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -73,6 +74,11 @@ private val bottomItems = listOf(
 
 private val bottomRoutes = bottomItems.map { it.route }.toSet()
 
+/** Routes shown before sign-in; the re-lock overlay never covers them. */
+private val preAuthRoutes = setOf(
+    Routes.SPLASH, Routes.ONBOARDING, Routes.SETUP_PROFILE, Routes.SETUP_PIN, Routes.LOCK
+)
+
 @Composable
 fun BahiKhataNavGraph(
     navController: NavHostController = rememberNavController()
@@ -83,6 +89,14 @@ fun BahiKhataNavGraph(
         currentRoute?.startsWith("ledger/") == true
 
     val appContext = androidx.compose.ui.platform.LocalContext.current
+    val lockVm: com.bahikhata.app.feature.auth.AppLockViewModel =
+        androidx.hilt.navigation.compose.hiltViewModel()
+    val activeUser by lockVm.active.collectAsState()
+    // Re-lock overlay: covers the app (keeping the screen underneath alive)
+    // whenever the session is locked after the user had signed in.
+    val showRelock = activeUser == com.bahikhata.app.domain.model.ActiveUser.Locked &&
+        currentRoute != null && currentRoute !in preAuthRoutes && lockVm.lockEnabled()
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         bottomBar = {
             if (showBottomBar) {
@@ -111,7 +125,17 @@ fun BahiKhataNavGraph(
         floatingActionButton = {
             if (showBottomBar) {
                 FloatingActionButton(
-                    onClick = { navController.navigate(Routes.addTransaction("RECEIVED")) }
+                    onClick = {
+                        // On a ledger, a new entry belongs to that account.
+                        val ledgerAccount = backStack
+                            ?.takeIf { currentRoute?.startsWith("ledger/") == true }
+                            ?.arguments?.getLong("accountId")
+                            ?.takeIf { it > 0 }
+                        navController.navigate(
+                            if (ledgerAccount != null) Routes.addTransaction("RECEIVED", ledgerAccount)
+                            else Routes.addTransaction("RECEIVED")
+                        )
+                    }
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null)
                 }
@@ -279,11 +303,7 @@ fun BahiKhataNavGraph(
                         onOpenStaff = { navController.navigate(Routes.STAFF) },
                         onChangePin = { navController.navigate(Routes.CHANGE_PIN) },
                         onOpenAbout = { navController.navigate(Routes.ABOUT) },
-                        onLockNow = {
-                            navController.navigate(Routes.LOCK) {
-                                popUpTo(Routes.HOME) { inclusive = true }
-                            }
-                        }
+                        onLockNow = { lockVm.lockNow() }
                     )
                 }
                 composable(Routes.CHANGE_PIN) {
@@ -369,5 +389,16 @@ fun BahiKhataNavGraph(
     val language by settingsViewModel.language.collectAsState()
     LaunchedEffect(language) {
         com.bahikhata.app.core.localization.LocaleHelper.applyLanguage(appContext, language)
+    }
+    if (showRelock) {
+        val authVm: com.bahikhata.app.feature.auth.AuthViewModel =
+            androidx.hilt.navigation.compose.hiltViewModel(key = "relock")
+        androidx.compose.runtime.LaunchedEffect(Unit) { authVm.reset() }
+        val activity = appContext as? android.app.Activity
+        androidx.activity.compose.BackHandler { activity?.moveTaskToBack(true) }
+        androidx.compose.material3.Surface(modifier = Modifier.fillMaxSize()) {
+            com.bahikhata.app.feature.auth.LockScreen(viewModel = authVm, onUnlocked = {})
+        }
+    }
     }
 }

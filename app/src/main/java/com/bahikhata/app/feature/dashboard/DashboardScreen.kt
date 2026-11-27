@@ -1,5 +1,6 @@
 package com.bahikhata.app.feature.dashboard
 
+import com.bahikhata.app.core.designsystem.label
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -160,7 +161,7 @@ fun DashboardScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        tx.description ?: tx.type.name,
+                        tx.description ?: tx.type.label(),
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(

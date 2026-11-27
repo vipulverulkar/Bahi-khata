@@ -27,8 +27,19 @@ import com.bahikhata.app.domain.repository.BusinessRepository
 import com.bahikhata.app.domain.repository.TransactionRepository
 import java.util.UUID
 import javax.inject.Inject
+import com.bahikhata.app.data.local.entity.TransactionEntity
+import com.bahikhata.app.domain.model.InvoiceLink
+import com.bahikhata.app.domain.model.isInvoiceLinked
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+
+/** Escapes LIKE wildcards so user text is matched literally (ESCAPE '\'). */
+internal fun escapeLike(query: String): String =
+    query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 class AccountRepositoryImpl @Inject constructor(
     private val db: BahiKhataDatabase
@@ -61,10 +72,30 @@ class AccountRepositoryImpl @Inject constructor(
                 require(existing.businessId == account.businessId) {
                     "Account cannot be moved to another business"
                 }
+                // Changing the relationship would flip the meaning of every
+                // existing entry, so it is locked once the ledger has rows.
+                require(
+                    existing.relationshipType == account.relationshipType.name ||
+                        db.accountDao().transactionCount(account.id) == 0
+                ) {
+                    "Account type cannot be changed after entries are recorded"
+                }
+                if (existing.openingBalanceMinor != account.openingBalance.paise) {
+                    db.auditLogDao().insert(
+                        AuditLogEntity(
+                            businessId = existing.businessId,
+                            accountId = existing.id,
+                            action = "EDIT_OPENING_BALANCE",
+                            previousValue = "amountMinor=${existing.openingBalanceMinor}",
+                            newValue = "amountMinor=${account.openingBalance.paise}"
+                        )
+                    )
+                }
                 db.accountDao().update(
                     account.toEntity().copy(
                         uuid = existing.uuid,
-                        createdAt = existing.createdAt
+                        createdAt = existing.createdAt,
+                        isActive = existing.isActive
                     )
                 )
                 Outbox.enqueue(
@@ -88,26 +119,28 @@ class AccountRepositoryImpl @Inject constructor(
     override suspend fun accountSummary(accountId: Long): Result<AccountSummary> = runCatchingResult {
         val account = getAccount(accountId) ?: throw IllegalArgumentException("Account not found")
         val transactions = db.transactionDao().listByAccount(accountId).map { it.toDomain() }
-        // closingBalance needs the FULL history: it skips reversed rows
-        // itself but resolves REVERSAL references against them.
-        val active = transactions.filter { !it.isReversed }
-        val received = active.filter { it.type == TransactionType.RECEIVED }
-            .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
-        val paid = active.filter { it.type == TransactionType.PAID }
-            .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
-        AccountSummary(
-            account = account,
-            closingBalance = AccountingEngine.closingBalance(
-                account.openingBalance, transactions, account.relationshipType
-            ),
-            totalReceived = received,
-            totalPaid = paid,
-            lastTransactionDate = active.maxOfOrNull { it.transactionDate }
-        )
+        AccountingEngine.summarize(account, transactions)
     }
 
+    override fun observeAccountSummaries(businessId: Long): Flow<List<AccountSummary>> =
+        combine(
+            db.accountDao().observeActiveByBusiness(businessId),
+            db.transactionDao().observeByBusiness(businessId)
+        ) { accounts, transactions ->
+            val byAccount = transactions.groupBy { it.accountId }
+            accounts.map { entity ->
+                AccountingEngine.summarize(
+                    entity.toDomain(),
+                    byAccount[entity.id].orEmpty().map { it.toDomain() }
+                )
+            }
+        }
+
+    override suspend fun hasTransactions(accountId: Long): Boolean =
+        db.accountDao().transactionCount(accountId) > 0
+
     override fun searchAccounts(businessId: Long, query: String): Flow<List<Account>> =
-        db.accountDao().search(businessId, query).map { list -> list.map { it.toDomain() } }
+        db.accountDao().search(businessId, escapeLike(query)).map { list -> list.map { it.toDomain() } }
 
     override suspend fun countByRelationship(businessId: Long, relationship: String): Int =
         db.accountDao().countByRelationship(businessId, relationship)
@@ -190,6 +223,12 @@ class TransactionRepositoryImpl @Inject constructor(
         require(existing.transactionType != TransactionType.OPENING_BALANCE.name) {
             "Opening balance cannot be edited here; edit the account instead"
         }
+        require(!existing.toDomain().isInvoiceLinked) {
+            "Invoice entries change only through the invoice"
+        }
+        require(type == TransactionType.RECEIVED || type == TransactionType.PAID) {
+            "Only received/paid entries can be edited"
+        }
         // Account and business links are immutable: an edit never moves
         // money across accounts.
         val now = System.currentTimeMillis()
@@ -237,12 +276,14 @@ class TransactionRepositoryImpl @Inject constructor(
             require(account.businessId == transaction.businessId) {
                 "Transaction business does not match the account's business"
             }
-            // Duplicate-submit protection via idempotency key.
-            val key = transaction.idempotencyKey
-            if (!key.isNullOrBlank()) {
-                db.transactionDao().findByIdempotencyKey(key)?.let { return@runCatchingResult it.id }
-            }
             db.withTransaction {
+                // Duplicate-submit protection via idempotency key, checked
+                // inside the write transaction so two racing saves can't
+                // both pass the check.
+                val key = transaction.idempotencyKey
+                if (!key.isNullOrBlank()) {
+                    db.transactionDao().findByIdempotencyKey(key)?.let { return@withTransaction it.id }
+                }
                 val entity = transaction.toEntity()
                 val id = db.transactionDao().insert(entity)
                 db.auditLogDao().insert(
@@ -265,46 +306,10 @@ class TransactionRepositoryImpl @Inject constructor(
         runCatchingResult {
             val original = db.transactionDao().getById(transactionId)
                 ?: throw IllegalArgumentException("Transaction not found")
-            require(!original.isReversed) { "Transaction is already reversed" }
-            require(original.transactionType != TransactionType.OPENING_BALANCE.name) {
-                "Opening balance cannot be reversed; edit the account instead"
+            require(!original.toDomain().isInvoiceLinked) {
+                "Invoice entries change only through the invoice (cancel it instead)"
             }
-            // Linked REVERSAL row: AccountingEngine negates the original's
-            // exact effect via reversesTransactionId, which is correct for
-            // every relationship type (unlike inverse-type contra entries,
-            // which break supplier refund semantics).
-            db.withTransaction {
-                db.transactionDao().markReversed(transactionId)
-                val reversal = original.copy(
-                    id = 0,
-                    uuid = UUID.randomUUID().toString(),
-                    transactionType = TransactionType.REVERSAL.name,
-                    description = "Reversal of #${original.id}",
-                    notes = reason,
-                    createdAt = System.currentTimeMillis(),
-                    updatedAt = System.currentTimeMillis(),
-                    version = 1,
-                    isReversed = false,
-                    idempotencyKey = "reversal:${original.uuid}",
-                    reversesTransactionId = transactionId
-                )
-                val reversalId = db.transactionDao().insert(reversal)
-                db.auditLogDao().insert(
-                    AuditLogEntity(
-                        businessId = original.businessId,
-                        accountId = original.accountId,
-                        transactionId = transactionId,
-                        action = "REVERSAL",
-                        previousValue = "isReversed=false",
-                        newValue = "isReversed=true,reversalId=$reversalId",
-                        reason = reason
-                    )
-                )
-                Outbox.enqueue(
-                    db, original.businessId, Outbox.TRANSACTION, reversal.uuid, Outbox.REVERSE
-                )
-                reversalId
-            }
+            db.withTransaction { LedgerWrites.reverse(db, original, reason) }
         }
 
     override suspend fun ledger(accountId: Long): Result<List<LedgerRow>> = runCatchingResult {
@@ -317,6 +322,28 @@ class TransactionRepositoryImpl @Inject constructor(
             account.toDomain().relationshipType
         )
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun observeLedger(accountId: Long): Flow<List<LedgerRow>> =
+        db.accountDao().observeById(accountId).flatMapLatest { account ->
+            if (account == null) flowOf(emptyList())
+            else db.transactionDao().observeByAccount(accountId).map { list ->
+                val domain = account.toDomain()
+                AccountingEngine.buildLedger(
+                    domain.openingBalance,
+                    list.map { it.toDomain() },
+                    domain.relationshipType
+                )
+            }
+        }
+
+    override fun observeInRange(
+        businessId: Long,
+        from: Long,
+        to: Long
+    ): Flow<List<LedgerTransaction>> =
+        db.transactionDao().observeByBusinessAndRange(businessId, from, to)
+            .map { list -> list.map { it.toDomain() } }
 
     override suspend fun transactionsInRange(
         businessId: Long,

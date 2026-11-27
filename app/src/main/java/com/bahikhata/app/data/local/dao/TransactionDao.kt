@@ -41,6 +41,19 @@ interface TransactionDao {
     @Query("SELECT IFNULL(SUM(amountMinor), 0) FROM transactions WHERE businessId = :businessId AND transactionType = :type AND isReversed = 0 AND transactionDate BETWEEN :from AND :to")
     suspend fun sumByBusinessTypeAndRange(businessId: Long, type: String, from: Long, to: Long): Long
 
+    /** Every transaction of a business; Room re-emits on any transactions change. */
+    @Query("SELECT * FROM transactions WHERE businessId = :businessId ORDER BY transactionDate ASC, createdAt ASC, id ASC")
+    fun observeByBusiness(businessId: Long): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions WHERE businessId = :businessId ORDER BY id ASC")
+    suspend fun listAllByBusiness(businessId: Long): List<TransactionEntity>
+
+    @Query("SELECT * FROM transactions WHERE businessId = :businessId AND transactionDate BETWEEN :from AND :to ORDER BY transactionDate ASC, createdAt ASC, id ASC")
+    fun observeByBusinessAndRange(businessId: Long, from: Long, to: Long): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): TransactionEntity?
+
     @Query("SELECT * FROM transactions WHERE idempotencyKey = :key")
     suspend fun findByIdempotencyKey(key: String): TransactionEntity?
 

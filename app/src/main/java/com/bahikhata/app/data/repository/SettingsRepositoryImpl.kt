@@ -22,4 +22,6 @@ class SettingsRepositoryImpl @Inject constructor(
         prefs.setBiometricEnabled(enabled)
     override fun observeAutoBackup(): Flow<Boolean> = prefs.observeAutoBackup()
     override suspend fun setAutoBackup(enabled: Boolean) = prefs.setAutoBackup(enabled)
+    override fun observeSecureScreen(): Flow<Boolean> = prefs.observeSecureScreen()
+    override suspend fun setSecureScreen(enabled: Boolean) = prefs.setSecureScreen(enabled)
 }

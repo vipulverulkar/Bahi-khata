@@ -147,14 +147,15 @@ fun DateField(
     label: String,
     millis: Long,
     onPick: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pattern: String = "dd MMM yyyy"
 ) {
     val context = LocalContext.current
     val calendar = remember(millis) {
         java.util.Calendar.getInstance().apply { timeInMillis = millis }
     }
     OutlinedTextField(
-        value = DateUtils.formatDay(millis),
+        value = DateUtils.formatDay(millis, pattern = pattern),
         onValueChange = {},
         readOnly = true,
         label = { Text(label) },
@@ -190,7 +191,9 @@ fun <T> DropDownField(
     options: List<T>,
     optionLabel: (T) -> String,
     onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    supportingText: String? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
@@ -199,15 +202,17 @@ fun <T> DropDownField(
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
+            enabled = enabled,
+            supportingText = supportingText?.let { { Text(it) } },
             trailingIcon = {
-                IconButton(onClick = { expanded = !expanded }) {
+                IconButton(onClick = { expanded = !expanded }, enabled = enabled) {
                     Icon(Icons.Filled.ArrowDropDown, contentDescription = label)
                 }
             },
             modifier = Modifier.fillMaxWidth()
         )
         DropdownMenu(
-            expanded = expanded,
+            expanded = expanded && enabled,
             onDismissRequest = { expanded = false }
         ) {
             options.forEach { option ->

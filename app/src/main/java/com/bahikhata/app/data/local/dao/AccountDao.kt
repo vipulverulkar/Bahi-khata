@@ -28,8 +28,15 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE id = :id")
     fun observeById(id: Long): Flow<AccountEntity?>
 
-    @Query("SELECT * FROM accounts WHERE businessId = :businessId AND isActive = 1 AND name LIKE '%' || :query || '%' ORDER BY name COLLATE NOCASE ASC")
+    /** [query] must already be LIKE-escaped with '\\' (see escapeLike). */
+    @Query("SELECT * FROM accounts WHERE businessId = :businessId AND isActive = 1 AND (name LIKE '%' || :query || '%' ESCAPE '\\' OR phone LIKE '%' || :query || '%' ESCAPE '\\') ORDER BY name COLLATE NOCASE ASC")
     fun search(businessId: Long, query: String): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts WHERE businessId = :businessId ORDER BY id ASC")
+    suspend fun listAllByBusiness(businessId: Long): List<AccountEntity>
+
+    @Query("SELECT * FROM accounts WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): AccountEntity?
 
     @Query("SELECT COUNT(*) FROM accounts WHERE businessId = :businessId AND isActive = 1 AND relationshipType = :relationship")
     suspend fun countByRelationship(businessId: Long, relationship: String): Int

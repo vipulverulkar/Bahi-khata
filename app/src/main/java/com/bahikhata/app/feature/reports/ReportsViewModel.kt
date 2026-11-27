@@ -20,6 +20,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 
 data class ReportUiState(
     val transactions: List<LedgerTransaction> = emptyList(),
@@ -44,10 +49,12 @@ class ReportsViewModel @Inject constructor(
     private val _state = MutableStateFlow(ReportUiState())
     val state: StateFlow<ReportUiState> = _state
 
-    private val _from = MutableStateFlow(DateUtils.startOfToday() - 30L * 86_400_000L)
+    // Range is inclusive: from = start of the first day, to = last
+    // millisecond of the last day (default: the last 30 days incl. today).
+    private val _from = MutableStateFlow(DateUtils.startOfDay(DateUtils.startOfToday() - 30L * 86_400_000L))
     val from: StateFlow<Long> = _from
 
-    private val _to = MutableStateFlow(DateUtils.startOfToday() + 86_400_000L)
+    private val _to = MutableStateFlow(DateUtils.endOfDay(System.currentTimeMillis()))
     val to: StateFlow<Long> = _to
 
     private val _accountId = MutableStateFlow<Long?>(null)
@@ -62,33 +69,30 @@ class ReportsViewModel @Inject constructor(
     private val _accountOptions = MutableStateFlow<List<Account>>(emptyList())
     val accountOptions: StateFlow<List<Account>> = _accountOptions
 
+    private var job: kotlinx.coroutines.Job? = null
+
     init {
         load()
     }
 
     fun setFrom(millis: Long) {
-        _from.value = millis
-        load()
+        _from.value = DateUtils.startOfDay(millis)
     }
 
     fun setTo(millis: Long) {
-        _to.value = millis
-        load()
+        _to.value = DateUtils.endOfDay(millis)
     }
 
     fun setAccount(id: Long?) {
         _accountId.value = id
-        load()
     }
 
     fun setType(type: TransactionType?) {
         _type.value = type
-        load()
     }
 
     fun setPaymentMode(mode: PaymentMode?) {
         _paymentMode.value = mode
-        load()
     }
 
     /** Jumps the range to the current financial year (per business prefs). */
@@ -110,50 +114,69 @@ class ReportsViewModel @Inject constructor(
                 add(java.util.Calendar.DAY_OF_MONTH, -1)
             }
             _from.value = fromCal.timeInMillis
-            _to.value = DateUtils.startOfDay(toCal.timeInMillis) + 86_400_000L - 1
-            load()
+            _to.value = DateUtils.endOfDay(toCal.timeInMillis)
         }
     }
 
+    private data class Params(
+        val businessId: Long?,
+        val from: Long,
+        val to: Long,
+        val accountId: Long?,
+        val type: TransactionType?,
+        val mode: PaymentMode?
+    )
+
+    /**
+     * (Re)starts the live report. It follows the active business, every
+     * filter, and new or edited entries; flatMapLatest drops stale queries
+     * so results can never arrive out of order.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun load() {
-        viewModelScope.launch {
-            _state.value = ReportUiState(isLoading = true)
-            val businessId = settings.getActiveBusinessId()
-            if (businessId == null) {
-                _state.value = ReportUiState(isLoading = false)
-                return@launch
+        job?.cancel()
+        job = viewModelScope.launch {
+            val filters = combine(_accountId, _type, _paymentMode) { a, t, m -> Triple(a, t, m) }
+            combine(settings.observeActiveBusinessId(), _from, _to, filters) { b, f, t, x ->
+                Params(b, f, t, x.first, x.second, x.third)
+            }.flatMapLatest { p ->
+                if (p.businessId == null) flowOf(null)
+                else combine(
+                    accounts.observeAccounts(p.businessId),
+                    transactions.observeInRange(p.businessId, p.from, p.to)
+                ) { options, txs -> Triple(p, options, txs) }
+            }.collectLatest { result ->
+                if (result == null) {
+                    _accountOptions.value = emptyList()
+                    _state.value = ReportUiState(isLoading = false)
+                    return@collectLatest
+                }
+                val (p, options, all) = result
+                _accountOptions.value = options
+                // Drop a stale account selection (e.g. after business switch).
+                val accountFilter = p.accountId?.takeIf { id -> options.any { it.id == id } }
+                if (accountFilter != p.accountId) _accountId.value = accountFilter
+                val prefs = businesses.getBusinessPrefs(p.businessId!!)
+                var list = all.filter { !it.isReversed }
+                accountFilter?.let { id -> list = list.filter { it.accountId == id } }
+                p.type?.let { t -> list = list.filter { it.type == t } }
+                p.mode?.let { m -> list = list.filter { it.paymentMode == m } }
+                val received = list.filter { it.type == TransactionType.RECEIVED }
+                    .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
+                val paid = list.filter { it.type == TransactionType.PAID }
+                    .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
+                _state.value = ReportUiState(
+                    transactions = list,
+                    buckets = AccountingEngine.bucketize(list, p.from, p.to),
+                    totalReceived = received,
+                    totalPaid = paid,
+                    net = received - paid,
+                    count = list.size,
+                    currencyCode = prefs.currencyCode,
+                    datePattern = prefs.dateFormat,
+                    isLoading = false
+                )
             }
-            val prefs = businesses.getBusinessPrefs(businessId)
-            val options = accounts.observeAccounts(businessId).first()
-            _accountOptions.value = options
-            // Drop a stale account selection (e.g. after business switch).
-            val accountFilter = _accountId.value?.takeIf { id ->
-                options.any { it.id == id }
-            }
-            _accountId.value = accountFilter
-
-            var list = transactions
-                .transactionsInRange(businessId, _from.value, _to.value)
-                .filter { !it.isReversed }
-            accountFilter?.let { id -> list = list.filter { it.accountId == id } }
-            _type.value?.let { t -> list = list.filter { it.type == t } }
-            _paymentMode.value?.let { m -> list = list.filter { it.paymentMode == m } }
-
-            val received = list.filter { it.type == TransactionType.RECEIVED }
-                .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
-            val paid = list.filter { it.type == TransactionType.PAID }
-                .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
-            _state.value = ReportUiState(
-                transactions = list,
-                buckets = AccountingEngine.bucketize(list, _from.value, _to.value),
-                totalReceived = received,
-                totalPaid = paid,
-                net = received - paid,
-                count = list.size,
-                currencyCode = prefs.currencyCode,
-                datePattern = prefs.dateFormat,
-                isLoading = false
-            )
         }
     }
 }

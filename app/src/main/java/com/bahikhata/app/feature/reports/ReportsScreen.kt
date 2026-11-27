@@ -1,5 +1,7 @@
 package com.bahikhata.app.feature.reports
 
+import com.bahikhata.app.core.designsystem.label
+import com.bahikhata.app.core.designsystem.labelRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -80,16 +82,19 @@ fun ReportsScreen(viewModel: ReportsViewModel = hiltViewModel()) {
                 label = stringResource(R.string.date_from),
                 millis = from,
                 onPick = viewModel::setFrom,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                pattern = state.datePattern
             )
             DateField(
                 label = stringResource(R.string.date_to),
                 millis = to,
                 onPick = viewModel::setTo,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                pattern = state.datePattern
             )
         }
         val allLabel = stringResource(R.string.all)
+        val ctx = androidx.compose.ui.platform.LocalContext.current
         DropDownField(
             value = accountOptions.firstOrNull { it.id == accountId }?.name ?: allLabel,
             label = stringResource(R.string.accounts),
@@ -99,18 +104,18 @@ fun ReportsScreen(viewModel: ReportsViewModel = hiltViewModel()) {
             modifier = Modifier.fillMaxWidth()
         )
         DropDownField(
-            value = type?.name ?: allLabel,
-            label = stringResource(R.string.entries),
+            value = type?.label() ?: allLabel,
+            label = stringResource(R.string.transaction_type),
             options = listOf(null, TransactionType.RECEIVED, TransactionType.PAID),
-            optionLabel = { it?.name ?: allLabel },
+            optionLabel = { it?.let { t -> ctx.getString(t.labelRes()) } ?: allLabel },
             onSelect = viewModel::setType,
             modifier = Modifier.fillMaxWidth()
         )
         DropDownField(
-            value = paymentMode?.name ?: allLabel,
+            value = paymentMode?.label() ?: allLabel,
             label = stringResource(R.string.payment_mode),
             options = listOf(null) + PaymentMode.values().toList(),
-            optionLabel = { it?.name ?: allLabel },
+            optionLabel = { it?.let { m -> ctx.getString(m.labelRes()) } ?: allLabel },
             onSelect = viewModel::setPaymentMode,
             modifier = Modifier.fillMaxWidth()
         )
@@ -162,7 +167,7 @@ fun ReportsScreen(viewModel: ReportsViewModel = hiltViewModel()) {
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(tx.description ?: tx.type.name)
+                                Text(tx.description ?: tx.type.label())
                                 Text(
                                     DateUtils.formatDay(tx.transactionDate, pattern = state.datePattern),
                                     style = MaterialTheme.typography.bodySmall

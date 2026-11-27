@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,7 +47,55 @@ fun LockScreen(
     val selectedStaffId by viewModel.selectedStaffId.collectAsState()
     var pin by remember { mutableStateOf("") }
     val context = LocalContext.current
-    val wrongMsg = stringResource(R.string.error_name_empty)
+    val wrongMsg = stringResource(R.string.error_pin_wrong)
+    val mismatchMsg = stringResource(R.string.error_pin_mismatch)
+    val resetError by viewModel.resetError.collectAsState()
+    var showForgot by remember { mutableStateOf(false) }
+    var showErase by remember { mutableStateOf(false) }
+    var newPin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+
+    if (showForgot) {
+        AlertDialog(
+            onDismissRequest = { showForgot = false },
+            title = { Text(stringResource(R.string.forgot_pin_title)) },
+            text = { Text(stringResource(R.string.forgot_pin_body)) },
+            confirmButton = {
+                if (canUseBiometric) {
+                    TextButton(onClick = {
+                        showForgot = false
+                        val activity = context as? FragmentActivity ?: return@TextButton
+                        viewModel.biometricHelper.authenticate(
+                            activity,
+                            context.getString(R.string.reset_with_biometric),
+                            onSuccess = { viewModel.biometricResetSuccess() },
+                            onError = { viewModel.biometricError(it) }
+                        )
+                    }) { Text(stringResource(R.string.reset_with_biometric)) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showForgot = false; showErase = true }) {
+                    Text(stringResource(R.string.erase_all_data), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
+    }
+    if (showErase) {
+        AlertDialog(
+            onDismissRequest = { showErase = false },
+            title = { Text(stringResource(R.string.erase_confirm_title)) },
+            text = { Text(stringResource(R.string.erase_confirm_body)) },
+            confirmButton = {
+                TextButton(onClick = { viewModel.eraseAllData(context) }) {
+                    Text(stringResource(R.string.erase_all_data), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showErase = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
 
     LaunchedEffect(state) {
         if (state is LockState.Unlocked) onUnlocked()
@@ -76,6 +126,32 @@ fun LockScreen(
             )
             Spacer(Modifier.height(8.dp))
         }
+        if (state == LockState.ChooseNewPin) {
+            OutlinedTextField(
+                value = newPin,
+                onValueChange = { if (it.length <= 8 && it.all { c -> c.isDigit() }) newPin = it },
+                label = { Text(stringResource(R.string.new_pin)) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = confirmPin,
+                onValueChange = { if (it.length <= 8 && it.all { c -> c.isDigit() }) confirmPin = it },
+                label = { Text(stringResource(R.string.confirm_pin)) },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier.fillMaxWidth()
+            )
+            resetError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { viewModel.setNewPin(newPin, confirmPin, mismatchMsg) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(stringResource(R.string.save)) }
+            return@Column
+        }
         Text(text = stringResource(R.string.enter_pin))
         Spacer(Modifier.height(16.dp))
         if (viewModel.isPinSet || selectedStaffId != null) {
@@ -101,6 +177,11 @@ fun LockScreen(
                 onClick = { viewModel.unlock(pin, wrongMsg) },
                 modifier = Modifier.fillMaxWidth()
             ) { Text(stringResource(R.string.unlock)) }
+            if (selectedStaffId == null) {
+                TextButton(onClick = { showForgot = true }) {
+                    Text(stringResource(R.string.forgot_pin))
+                }
+            }
         }
         if (canUseBiometric) {
             Spacer(Modifier.height(8.dp))

@@ -39,6 +39,12 @@ interface BusinessDao {
     @Query("SELECT * FROM businesses WHERE isActive = 1 ORDER BY name COLLATE NOCASE ASC")
     suspend fun listActive(): List<BusinessEntity>
 
+    @Query("SELECT * FROM businesses ORDER BY id ASC")
+    suspend fun listAll(): List<BusinessEntity>
+
+    @Query("SELECT * FROM businesses WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): BusinessEntity?
+
     @Query("SELECT * FROM businesses WHERE id = :id")
     suspend fun getById(id: Long): BusinessEntity?
 
@@ -53,6 +59,9 @@ interface BusinessDao {
 interface AuditLogDao {
     @Insert
     suspend fun insert(entry: AuditLogEntity): Long
+
+    @Query("SELECT * FROM audit_log WHERE businessId = :businessId ORDER BY id ASC")
+    suspend fun allByBusiness(businessId: Long): List<AuditLogEntity>
 
     @Query("SELECT * FROM audit_log WHERE businessId = :businessId ORDER BY createdAt DESC LIMIT 200")
     suspend fun recentByBusiness(businessId: Long): List<AuditLogEntity>
@@ -77,6 +86,9 @@ interface SettingsDao {
 interface BackupDao {
     @Insert
     suspend fun insert(record: BackupRecordEntity): Long
+
+    @Query("SELECT COUNT(*) FROM backup_records WHERE checksumSha256 = :checksum")
+    suspend fun countByChecksum(checksum: String): Int
 
     @Query("SELECT * FROM backup_records ORDER BY createdAt DESC")
     suspend fun history(): List<BackupRecordEntity>

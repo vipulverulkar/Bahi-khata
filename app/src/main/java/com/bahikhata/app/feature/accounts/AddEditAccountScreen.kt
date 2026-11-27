@@ -26,6 +26,15 @@ import com.bahikhata.app.R
 import com.bahikhata.app.core.designsystem.DropDownField
 import com.bahikhata.app.core.util.Money
 import com.bahikhata.app.domain.model.RelationshipType
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.platform.LocalContext
+import com.bahikhata.app.core.designsystem.label
+import com.bahikhata.app.core.designsystem.labelRes
+import com.bahikhata.app.core.util.toRupees
+import com.bahikhata.app.domain.accounting.AccountingEngine
 
 @Composable
 fun AddEditAccountScreen(
@@ -34,17 +43,14 @@ fun AddEditAccountScreen(
 ) {
     val existing by viewModel.existing.collectAsState()
     val error by viewModel.error.collectAsState()
+    val typeLocked by viewModel.hasTransactions.collectAsState()
+    val saving by viewModel.saving.collectAsState()
+    val context = LocalContext.current
 
     var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
     var phone by remember(existing) { mutableStateOf(existing?.phone.orEmpty()) }
     var email by remember(existing) { mutableStateOf(existing?.email.orEmpty()) }
     var address by remember(existing) { mutableStateOf(existing?.address.orEmpty()) }
-    var opening by remember(existing) {
-        mutableStateOf(
-            if ((existing?.openingBalance?.paise ?: 0L) == 0L) ""
-            else (existing!!.openingBalance.paise / 100.0).toString()
-        )
-    }
     var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }
     var relationship by remember(existing, viewModel.presetRelationship) {
         mutableStateOf(
@@ -54,10 +60,34 @@ fun AddEditAccountScreen(
                 ?: RelationshipType.CUSTOMER_RECEIVABLE
         )
     }
-
+    // Amount is shown unsigned (exact, no Double rounding or 1.0E7
+    // notation); the direction chip carries the sign.
+    var opening by remember(existing) {
+        mutableStateOf(
+            existing?.openingBalance?.takeIf { !it.isZero() }
+                ?.abs()?.toRupees()?.stripTrailingZeros()?.toPlainString().orEmpty()
+        )
+    }
+    var theyOweMe by remember(existing) {
+        mutableStateOf(
+            existing?.let {
+                it.openingBalance.isZero() ||
+                    AccountingEngine.directionOf(it.relationshipType, it.openingBalance) ==
+                    AccountingEngine.BalanceDirection.RECEIVABLE
+            } ?: true
+        )
+    }
+    var openingTouched by remember(existing) { mutableStateOf(false) }
+    // Default direction follows the type until the user picks one.
+    if (!openingTouched && existing == null) {
+        theyOweMe = relationship.isReceivable
+    }
+    val errorName = stringResource(R.string.error_name_required)
+    val errorOpening = stringResource(R.string.error_opening_invalid)
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier.fillMaxSize().padding(16.dp)
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
@@ -74,11 +104,13 @@ fun AddEditAccountScreen(
             modifier = Modifier.fillMaxWidth()
         )
         DropDownField(
-            value = relationship.name,
-            label = stringResource(R.string.customers),
+            value = relationship.label(),
+            label = stringResource(R.string.account_type),
             options = RelationshipType.values().toList(),
-            optionLabel = { it.name },
+            optionLabel = { context.getString(it.labelRes()) },
             onSelect = { relationship = it },
+            enabled = !typeLocked,
+            supportingText = if (typeLocked) stringResource(R.string.account_type_locked) else null,
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
@@ -108,6 +140,18 @@ fun AddEditAccountScreen(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth()
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = theyOweMe,
+                onClick = { theyOweMe = true; openingTouched = true },
+                label = { Text(stringResource(R.string.opening_owes_me)) }
+            )
+            FilterChip(
+                selected = !theyOweMe,
+                onClick = { theyOweMe = false; openingTouched = true },
+                label = { Text(stringResource(R.string.opening_i_owe)) }
+            )
+        }
         OutlinedTextField(
             value = notes,
             onValueChange = { notes = it },
@@ -117,10 +161,20 @@ fun AddEditAccountScreen(
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(
             onClick = {
-                if (name.isBlank()) return@Button
-                val openingPaise = opening.trim().ifEmpty { null }?.let {
-                    Money.parseInput(it)?.paise
-                } ?: 0L
+                if (name.isBlank()) {
+                    viewModel.showError(errorName)
+                    return@Button
+                }
+                val trimmed = opening.trim()
+                val amount = if (trimmed.isEmpty()) 0L
+                else Money.parseInput(trimmed)?.paise ?: run {
+                    viewModel.showError(errorOpening)
+                    return@Button
+                }
+                // Balance convention: positive = receivable on receivable
+                // accounts and payable on payable accounts.
+                val positive = theyOweMe == relationship.isReceivable
+                val openingPaise = if (positive) amount else -amount
                 viewModel.save(
                     name, relationship,
                     phone.ifBlank { null }, email.ifBlank { null },
@@ -128,7 +182,9 @@ fun AddEditAccountScreen(
                     notes.ifBlank { null }, onDone
                 )
             },
+            enabled = !saving,
             modifier = Modifier.fillMaxWidth()
-        ) { Text(stringResource(R.string.save)) }
+        ) { Text(stringResource(if (saving) R.string.saving else R.string.save)) }
     }
 }
+

@@ -1,5 +1,7 @@
 package com.bahikhata.app.feature.settings
 
+import com.bahikhata.app.core.designsystem.label
+import com.bahikhata.app.core.designsystem.labelRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -126,11 +128,12 @@ fun SettingsScreen(
                 onSelect = { selected -> viewModel.updatePrefs { p -> p.copy(fyStartMonth = selected) } },
                 modifier = Modifier.fillMaxWidth()
             )
+            val ctx = androidx.compose.ui.platform.LocalContext.current
             DropDownField(
-                value = prefs.defaultPaymentMode.name,
+                value = prefs.defaultPaymentMode.label(),
                 label = stringResource(R.string.default_payment_mode),
                 options = PaymentMode.values().toList(),
-                optionLabel = { it.name },
+                optionLabel = { ctx.getString(it.labelRes()) },
                 onSelect = { selected -> viewModel.updatePrefs { p -> p.copy(defaultPaymentMode = selected) } },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -162,8 +165,16 @@ fun SettingsScreen(
             )
         }
         if (isOwner) {
+            val secure by viewModel.secureScreen.collectAsState()
+            SwitchRow(
+                title = stringResource(R.string.hide_in_recents),
+                checked = secure,
+                onChecked = viewModel::setSecureScreen
+            )
+        }
+        if (isPinSet) {
             SettingsRow(
-                title = stringResource(R.string.app_lock),
+                title = stringResource(R.string.lock_now),
                 value = "",
                 onClick = onLockNow
             )

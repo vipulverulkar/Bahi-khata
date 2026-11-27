@@ -27,6 +27,8 @@ class PreferencesManager @Inject constructor(
         val USER_ID = longPreferencesKey("user_id")
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val AUTO_BACKUP = booleanPreferencesKey("auto_backup")
+        val SECURE_SCREEN = booleanPreferencesKey("secure_screen")
+        val BACKUP_TREE_URI = stringPreferencesKey("backup_tree_uri")
     }
 
     fun observeActiveBusinessId(): Flow<Long?> =
@@ -82,5 +84,26 @@ class PreferencesManager @Inject constructor(
 
     suspend fun setAutoBackup(enabled: Boolean) {
         context.appDataStore.edit { it[Keys.AUTO_BACKUP] = enabled }
+    }
+
+    fun observeSecureScreen(): Flow<Boolean> =
+        context.appDataStore.data.map { it[Keys.SECURE_SCREEN] ?: true }
+
+    suspend fun setSecureScreen(enabled: Boolean) {
+        context.appDataStore.edit { it[Keys.SECURE_SCREEN] = enabled }
+    }
+
+    /** Persisted SAF tree the daily backup copies into (null = app-only). */
+    fun observeBackupTreeUri(): Flow<String?> =
+        context.appDataStore.data.map { it[Keys.BACKUP_TREE_URI] }
+
+    suspend fun getBackupTreeUri(): String? =
+        context.appDataStore.data.map { it[Keys.BACKUP_TREE_URI] }.first()
+
+    suspend fun setBackupTreeUri(uri: String?) {
+        context.appDataStore.edit { prefs ->
+            if (uri == null) prefs.remove(Keys.BACKUP_TREE_URI)
+            else prefs[Keys.BACKUP_TREE_URI] = uri
+        }
     }
 }

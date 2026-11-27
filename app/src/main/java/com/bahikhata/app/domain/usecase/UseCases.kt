@@ -15,6 +15,8 @@ import com.bahikhata.app.domain.repository.AccountRepository
 import com.bahikhata.app.domain.repository.TransactionRepository
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 
 class RecordTransactionUseCase @Inject constructor(
@@ -29,7 +31,9 @@ class RecordTransactionUseCase @Inject constructor(
         transactionDate: Long = System.currentTimeMillis(),
         description: String? = null,
         referenceNumber: String? = null,
-        notes: String? = null
+        notes: String? = null,
+        /** Stable per form so a repeated submit is de-duplicated. */
+        idempotencyKey: String = UUID.randomUUID().toString()
     ): Result<Long> {
         if (!AccountingEngine.validateAmount(amount)) {
             return Result.Error("Transaction amount must be greater than zero")
@@ -46,7 +50,7 @@ class RecordTransactionUseCase @Inject constructor(
                 referenceNumber = referenceNumber?.takeIf { it.isNotBlank() },
                 description = description?.takeIf { it.isNotBlank() },
                 notes = notes?.takeIf { it.isNotBlank() },
-                idempotencyKey = UUID.randomUUID().toString()
+                idempotencyKey = idempotencyKey
             )
         )
     }
@@ -112,37 +116,36 @@ class GetDashboardSummaryUseCase @Inject constructor(
     private val accounts: AccountRepository,
     private val transactions: TransactionRepository
 ) {
-    suspend operator fun invoke(businessId: Long, todayStart: Long, todayEnd: Long): DashboardSummary {
-        val accountList = accounts.observeAccounts(businessId).first()
-        var receivable = Money.ZERO
-        var payable = Money.ZERO
-        for (account in accountList) {
-            val summary = accounts.accountSummary(account.id)
-            val closing = (summary as? Result.Success)?.data?.closingBalance ?: Money.ZERO
-            if (account.relationshipType.isReceivable) {
-                if (closing.isPositive()) receivable += closing
-            } else {
-                if (closing.isPositive()) payable += closing
-            }
+    /**
+     * Live dashboard figures. Re-emits on any account or transaction
+     * change, so opening balances, edits and archives show immediately.
+     */
+    fun observe(businessId: Long, todayStart: Long, todayEnd: Long): Flow<DashboardSummary> =
+        combine(
+            accounts.observeAccountSummaries(businessId),
+            transactions.observeInRange(businessId, todayStart, todayEnd)
+        ) { summaries, todayAll ->
+            val (receivable, payable) = AccountingEngine.totals(summaries)
+            val today = todayAll.filter { !it.isReversed }
+            val received = today.filter { it.type == TransactionType.RECEIVED }
+                .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
+            val paid = today.filter { it.type == TransactionType.PAID }
+                .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
+            DashboardSummary(
+                totalReceivable = receivable,
+                totalPayable = payable,
+                netBalance = receivable - payable,
+                customerCount = summaries.count {
+                    it.account.relationshipType == RelationshipType.CUSTOMER_RECEIVABLE
+                },
+                supplierCount = summaries.count {
+                    it.account.relationshipType == RelationshipType.SUPPLIER_PAYABLE
+                },
+                todayReceived = received,
+                todayPaid = paid
+            )
         }
-        val today = transactions.transactionsInRange(businessId, todayStart, todayEnd)
-            .filter { !it.isReversed }
-        val received = today.filter { it.type == TransactionType.RECEIVED }
-            .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
-        val paid = today.filter { it.type == TransactionType.PAID }
-            .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
-        return DashboardSummary(
-            totalReceivable = receivable,
-            totalPayable = payable,
-            netBalance = receivable - payable,
-            customerCount = accountList.count {
-                it.relationshipType == RelationshipType.CUSTOMER_RECEIVABLE
-            },
-            supplierCount = accountList.count {
-                it.relationshipType == RelationshipType.SUPPLIER_PAYABLE
-            },
-            todayReceived = received,
-            todayPaid = paid
-        )
-    }
+
+    suspend operator fun invoke(businessId: Long, todayStart: Long, todayEnd: Long): DashboardSummary =
+        observe(businessId, todayStart, todayEnd).first()
 }

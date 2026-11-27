@@ -25,6 +25,12 @@ interface StaffDao {
     @Query("SELECT * FROM staff WHERE businessId = :businessId AND isActive = 1 ORDER BY name COLLATE NOCASE ASC")
     suspend fun listActiveByBusiness(businessId: Long): List<StaffEntity>
 
+    @Query("SELECT * FROM staff WHERE businessId = :businessId ORDER BY id ASC")
+    suspend fun listAllByBusiness(businessId: Long): List<StaffEntity>
+
+    @Query("SELECT * FROM staff WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): StaffEntity?
+
     @Query("UPDATE staff SET isActive = 0, updatedAt = :now WHERE id = :id")
     suspend fun archive(id: Long, now: Long = System.currentTimeMillis())
 }

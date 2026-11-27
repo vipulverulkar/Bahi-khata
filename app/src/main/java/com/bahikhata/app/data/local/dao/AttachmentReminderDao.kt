@@ -20,6 +20,12 @@ interface AttachmentDao {
     @Query("SELECT * FROM attachments WHERE transactionId = :transactionId")
     fun observeByTransaction(transactionId: Long): Flow<List<AttachmentEntity>>
 
+    @Query("SELECT filePath FROM attachments")
+    suspend fun allFilePaths(): List<String>
+
+    @Query("SELECT * FROM attachments WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): AttachmentEntity?
+
     @Query("SELECT * FROM attachments WHERE id = :id")
     suspend fun getById(id: Long): AttachmentEntity?
 

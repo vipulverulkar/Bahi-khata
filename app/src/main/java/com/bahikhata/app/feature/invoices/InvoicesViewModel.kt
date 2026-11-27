@@ -111,6 +111,8 @@ data class InvoiceDetailUiState(
     val currencyCode: String = "INR",
     val isLoading: Boolean = true,
     val error: String? = null,
+    /** Non-fatal message, e.g. a rejected status change. */
+    val message: String? = null,
     val sharedFile: java.io.File? = null
 )
 
@@ -152,8 +154,14 @@ class InvoiceDetailViewModel @Inject constructor(
 
     fun setStatus(status: InvoiceStatus) {
         viewModelScope.launch {
-            invoices.setStatus(invoiceId, status)
+            val businessId = _state.value.invoice?.businessId
+            val mode = businessId?.let { businesses.getBusinessPrefs(it).defaultPaymentMode }
+                ?: com.bahikhata.app.domain.model.PaymentMode.CASH
+            val result = invoices.setStatus(invoiceId, status, mode)
             refresh()
+            if (result is Result.Error) {
+                _state.value = _state.value.copy(message = result.message)
+            }
         }
     }
 

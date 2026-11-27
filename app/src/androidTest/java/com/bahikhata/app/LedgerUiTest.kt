@@ -70,7 +70,8 @@ class LedgerUiTest {
             harness.businesses,
             harness.settings,
             session,
-            SavedStateHandle(mapOf("accountId" to accountId))
+            SavedStateHandle(mapOf("accountId" to accountId)),
+            harness.transactions
         ).also { vmStore.put("vm${vmIndex++}", it) }
         composeRule.setContent {
             BahiKhataTheme {

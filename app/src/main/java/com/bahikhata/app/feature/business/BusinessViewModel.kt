@@ -63,7 +63,21 @@ class BusinessViewModel @Inject constructor(
 
     fun archiveBusiness(id: Long) {
         viewModelScope.launch {
-            businesses.archiveBusiness(id)
+            val remaining = businesses.listBusinesses().filter { it.id != id }
+            if (remaining.isEmpty()) {
+                _message.value = "Create another business before archiving the last one"
+                return@launch
+            }
+            when (val result = businesses.archiveBusiness(id)) {
+                is Result.Success -> {
+                    // Never leave an archived business selected.
+                    if (settings.getActiveBusinessId() == id) {
+                        settings.setActiveBusinessId(remaining.first().id)
+                    }
+                }
+                is Result.Error -> _message.value = result.message
+                Result.Loading -> Unit
+            }
         }
     }
 

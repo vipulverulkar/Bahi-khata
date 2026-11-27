@@ -29,6 +29,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.bahikhata.app.core.designsystem.label
+import com.bahikhata.app.core.designsystem.labelRes
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +74,8 @@ fun AddTransactionScreen(
     val defaultMode by viewModel.defaultMode.collectAsState()
     val error by viewModel.error.collectAsState()
     val saved by viewModel.saved.collectAsState()
+    val saving by viewModel.saving.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
 
     var account by remember { mutableStateOf<Account?>(null) }
     var type by remember { mutableStateOf(routeType) }
@@ -84,6 +88,7 @@ fun AddTransactionScreen(
     var reason by remember { mutableStateOf("") }
     var prefilled by remember { mutableStateOf(false) }
     val errorAmount = stringResource(R.string.error_amount_positive)
+    val errorAccount = stringResource(R.string.error_select_account)
 
     LaunchedEffect(defaultMode) {
         if (!isEdit) paymentMode = defaultMode
@@ -151,10 +156,10 @@ fun AddTransactionScreen(
             )
         }
         DropDownField(
-            value = type.name,
-            label = stringResource(R.string.entries),
+            value = type.label(),
+            label = stringResource(R.string.transaction_type),
             options = listOf(TransactionType.RECEIVED, TransactionType.PAID),
-            optionLabel = { it.name },
+            optionLabel = { ctx.getString(it.labelRes()) },
             onSelect = { type = it },
             modifier = Modifier.fillMaxWidth()
         )
@@ -179,10 +184,10 @@ fun AddTransactionScreen(
             onPick = { dateMillis = it }
         )
         DropDownField(
-            value = paymentMode.name,
+            value = paymentMode.label(),
             label = stringResource(R.string.payment_mode),
             options = PaymentMode.values().toList(),
-            optionLabel = { it.name },
+            optionLabel = { ctx.getString(it.labelRes()) },
             onSelect = { paymentMode = it },
             modifier = Modifier.fillMaxWidth()
         )
@@ -224,12 +229,13 @@ fun AddTransactionScreen(
                 } else {
                     viewModel.save(
                         account, type, amount, dateMillis, paymentMode,
-                        description, reference, errorAmount
+                        description, reference, notes, errorAmount, errorAccount
                     )
                 }
             },
+            enabled = !saving,
             modifier = Modifier.fillMaxWidth()
-        ) { Text(stringResource(R.string.save)) }
+        ) { Text(stringResource(if (saving) R.string.saving else R.string.save)) }
     }
 }
 
@@ -272,7 +278,7 @@ fun EntriesScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(tx.description ?: tx.type.name)
+                            Text(tx.description ?: tx.type.label())
                             Text(
                                 DateUtils.formatDay(tx.transactionDate, pattern = format.dateFormat),
                                 style = MaterialTheme.typography.bodySmall

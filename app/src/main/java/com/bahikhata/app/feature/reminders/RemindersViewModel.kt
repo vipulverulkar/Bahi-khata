@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
+import com.bahikhata.app.domain.accounting.AccountingEngine
 
 data class OutstandingAccount(
     val account: Account,
@@ -37,26 +39,31 @@ class RemindersViewModel @Inject constructor(
         refresh()
     }
 
+    private var job: kotlinx.coroutines.Job? = null
+
+    /** Starts (or restarts) the live list of accounts that owe us money. */
     fun refresh() {
-        viewModelScope.launch {
-            val businessId = settings.getActiveBusinessId()
-            if (businessId == null) {
-                _outstanding.value = emptyList()
-                return@launch
-            }
-            _businessName.value = businesses.getBusiness(businessId)?.name.orEmpty()
-            val list = mutableListOf<OutstandingAccount>()
-            // Snapshot the active accounts once per refresh.
-            val snapshot = accounts.observeAccounts(businessId).first()
-            for (account in snapshot) {
-                val summary = accounts.accountSummary(account.id)
-                if (summary is Result.Success &&
-                    summary.data.closingBalance.isPositive()
-                ) {
-                    list.add(OutstandingAccount(account, summary.data))
+        job?.cancel()
+        job = viewModelScope.launch {
+            settings.observeActiveBusinessId().collectLatest { businessId ->
+                if (businessId == null) {
+                    _outstanding.value = emptyList()
+                    return@collectLatest
+                }
+                _businessName.value = businesses.getBusiness(businessId)?.name.orEmpty()
+                accounts.observeAccountSummaries(businessId).collect { summaries ->
+                    // Only money owed TO us: a positive supplier balance means
+                    // we owe them, so it must never trigger a payment request.
+                    _outstanding.value = summaries
+                        .filter {
+                            AccountingEngine.directionOf(
+                                it.account.relationshipType, it.closingBalance
+                            ) == AccountingEngine.BalanceDirection.RECEIVABLE
+                        }
+                        .map { OutstandingAccount(it.account, it.copy(closingBalance = it.closingBalance.abs())) }
+                        .sortedByDescending { it.summary.closingBalance.paise }
                 }
             }
-            _outstanding.value = list.sortedByDescending { it.summary.closingBalance.paise }
         }
     }
 }

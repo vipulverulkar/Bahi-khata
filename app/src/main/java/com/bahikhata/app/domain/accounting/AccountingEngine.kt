@@ -2,6 +2,8 @@ package com.bahikhata.app.domain.accounting
 
 import com.bahikhata.app.core.util.DateUtils
 import com.bahikhata.app.core.util.Money
+import com.bahikhata.app.domain.model.Account
+import com.bahikhata.app.domain.model.AccountSummary
 import com.bahikhata.app.domain.model.LedgerRow
 import com.bahikhata.app.domain.model.LedgerTransaction
 import com.bahikhata.app.domain.model.PaymentMode
@@ -92,6 +94,45 @@ object AccountingEngine {
             balance = applyRow(balance, tx, byId, relationship)
         }
         return balance
+    }
+
+    /**
+     * Summary of one account from its FULL history (reversed rows included;
+     * closingBalance skips them itself but resolves REVERSAL references).
+     */
+    fun summarize(account: Account, transactions: List<LedgerTransaction>): AccountSummary {
+        val active = transactions.filter { !it.isReversed }
+        val received = active.filter { it.type == TransactionType.RECEIVED }
+            .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
+        val paid = active.filter { it.type == TransactionType.PAID }
+            .fold(Money.ZERO) { acc, tx -> acc + tx.amount }
+        return AccountSummary(
+            account = account,
+            closingBalance = closingBalance(
+                account.openingBalance, transactions, account.relationshipType
+            ),
+            totalReceived = received,
+            totalPaid = paid,
+            lastTransactionDate = active.maxOfOrNull { it.transactionDate }
+        )
+    }
+
+    /**
+     * Splits closing balances into what others owe us and what we owe,
+     * honouring advances (a customer with a negative balance is a payable,
+     * a supplier with a negative balance is a receivable).
+     */
+    fun totals(summaries: List<AccountSummary>): Pair<Money, Money> {
+        var receivable = Money.ZERO
+        var payable = Money.ZERO
+        for (s in summaries) {
+            when (directionOf(s.account.relationshipType, s.closingBalance)) {
+                BalanceDirection.RECEIVABLE -> receivable += s.closingBalance.abs()
+                BalanceDirection.PAYABLE -> payable += s.closingBalance.abs()
+                BalanceDirection.SETTLED -> Unit
+            }
+        }
+        return receivable to payable
     }
 
     /** Builds ledger rows with running balances, debit and credit mapping. */

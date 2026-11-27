@@ -101,8 +101,21 @@ class AddTransactionViewModel @Inject constructor(
     private val _saved = MutableStateFlow(false)
     val saved: StateFlow<Boolean> = _saved
 
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving
+
+    /**
+     * One idempotency key per form: a double tap (or a retry after a slow
+     * save) maps to the same key, so only one entry is ever written.
+     */
+    private val formKey: String = java.util.UUID.randomUUID().toString()
+
+    /**
+     * The account opened from a ledger, or the only account. Never guesses
+     * between several accounts: the user must pick one.
+     */
     fun preselectedAccount(options: List<Account>): Account? =
-        options.firstOrNull { it.id == presetAccountId } ?: options.firstOrNull()
+        options.firstOrNull { it.id == presetAccountId } ?: options.singleOrNull()
 
     fun save(
         account: Account?,
@@ -112,10 +125,13 @@ class AddTransactionViewModel @Inject constructor(
         paymentMode: PaymentMode,
         description: String?,
         reference: String?,
-        errorAmount: String
+        notes: String?,
+        errorAmount: String,
+        errorAccount: String
     ) {
+        if (_saving.value || _saved.value) return
         if (account == null) {
-            _error.value = errorAmount
+            _error.value = errorAccount
             return
         }
         val amount = Money.parseInput(amountInput)
@@ -123,6 +139,7 @@ class AddTransactionViewModel @Inject constructor(
             _error.value = errorAmount
             return
         }
+        _saving.value = true
         viewModelScope.launch {
             val result = recordTransaction(
                 businessId = account.businessId,
@@ -132,7 +149,9 @@ class AddTransactionViewModel @Inject constructor(
                 paymentMode = paymentMode,
                 transactionDate = transactionDate,
                 description = description?.ifBlank { null },
-                referenceNumber = reference?.ifBlank { null }
+                referenceNumber = reference?.ifBlank { null },
+                notes = notes?.ifBlank { null },
+                idempotencyKey = formKey
             )
             when (result) {
                 is Result.Success -> {
@@ -142,6 +161,7 @@ class AddTransactionViewModel @Inject constructor(
                 is Result.Error -> _error.value = result.message
                 Result.Loading -> Unit
             }
+            _saving.value = false
         }
     }
 
@@ -228,11 +248,13 @@ class AddTransactionViewModel @Inject constructor(
         reason: String?,
         errorAmount: String
     ) {
+        if (_saving.value || _saved.value) return
         val amount = Money.parseInput(amountInput)
         if (amount == null) {
             _error.value = errorAmount
             return
         }
+        _saving.value = true
         viewModelScope.launch {
             val result = editTransaction(
                 transactionId = editId,
@@ -253,7 +275,17 @@ class AddTransactionViewModel @Inject constructor(
                 is Result.Error -> _error.value = result.message
                 Result.Loading -> Unit
             }
+            _saving.value = false
         }
+    }
+
+    /** Receipt files picked on a form that was never saved are deleted. */
+    override fun onCleared() {
+        val leftovers = _pendingFiles.value + listOfNotNull(cameraFile)
+        if (leftovers.isNotEmpty()) {
+            Thread { leftovers.forEach { runCatching { it.delete() } } }.start()
+        }
+        super.onCleared()
     }
 }
 

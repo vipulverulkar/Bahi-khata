@@ -24,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,6 +36,20 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class BackupRestoreTest {
+
+    private class FixedPasswordStore(context: Context) :
+        com.bahikhata.app.core.security.BackupPasswordStore(context) {
+        override fun get(): CharArray = PASSWORD.copyOf()
+        override fun isSet(): Boolean = true
+        override fun set(password: CharArray) = Unit
+    }
+
+    private fun manager(db: BahiKhataDatabase) =
+        BackupManager(context, db, FixedPasswordStore(context))
+
+    private companion object {
+        val PASSWORD = "correct horse battery".toCharArray()
+    }
 
     private lateinit var context: Context
     private lateinit var sourceDb: BahiKhataDatabase
@@ -97,7 +112,30 @@ class BackupRestoreTest {
                 com.bahikhata.app.domain.model.BusinessPrefs(currencyCode = "USD")
             )
 
-        val backupFile = BackupManager(context, sourceDb).createBackup()
+        // An archived account (and its entries) must survive too.
+        val archivedId = (accounts.saveAccount(
+            Account(
+                uuid = UUID.randomUUID().toString(),
+                businessId = businessId,
+                name = "Old Customer",
+                relationshipType = RelationshipType.CUSTOMER_RECEIVABLE
+            )
+        ) as Result.Success).data
+        transactions.recordTransaction(
+            LedgerTransaction(
+                uuid = UUID.randomUUID().toString(),
+                businessId = businessId,
+                accountId = archivedId,
+                type = TransactionType.PAID,
+                amount = Money(300_00),
+                paymentMode = PaymentMode.CASH,
+                transactionDate = System.currentTimeMillis(),
+                idempotencyKey = UUID.randomUUID().toString()
+            )
+        )
+        accounts.archiveAccount(archivedId)
+
+        val backupFile = manager(sourceDb).createBackup(PASSWORD)
         assertTrue(backupFile.exists())
         assertTrue(backupFile.length() > 0)
         val records = sourceDb.backupDao().history()
@@ -108,7 +146,16 @@ class BackupRestoreTest {
             .allowMainThreadQueries()
             .build()
         try {
-            val imported = BackupManager(context, targetDb).restoreBackup(backupFile)
+            // Wrong password: nothing is imported.
+            try {
+                manager(targetDb).restoreBackup(backupFile, "wrong-password".toCharArray())
+                fail("Wrong password must be rejected")
+            } catch (e: com.bahikhata.app.core.security.BackupCrypto.BadPasswordException) {
+                // expected
+            }
+            assertTrue(targetDb.businessDao().listAll().isEmpty())
+
+            val imported = manager(targetDb).restoreBackup(backupFile, PASSWORD)
             assertTrue(imported > 0)
 
             val restoredBusinesses = BusinessRepositoryImpl(targetDb).listBusinesses()
@@ -134,10 +181,16 @@ class BackupRestoreTest {
             // for transactions (idempotency keys already present).
             val before = targetDb.transactionDao()
                 .listByAccount(first[0].id).size
-            BackupManager(context, targetDb).restoreBackup(backupFile)
+            manager(targetDb).restoreBackup(backupFile, PASSWORD)
             val after = targetDb.transactionDao()
                 .listByAccount(first[0].id).size
             assertEquals(before, after)
+
+            // The archived account and its entry came back, still archived.
+            val oldAccount = targetDb.accountDao().listAllByBusiness(restored.id)
+                .first { it.name == "Old Customer" }
+            assertEquals(false, oldAccount.isActive)
+            assertEquals(1, targetDb.transactionDao().listByAccount(oldAccount.id).size)
 
             backupFile.delete()
         } finally {

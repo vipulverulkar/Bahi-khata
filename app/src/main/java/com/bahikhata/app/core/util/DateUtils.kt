@@ -39,6 +39,14 @@ object DateUtils {
         return cal.timeInMillis
     }
 
+    /** Last millisecond of the local day containing [millis]. */
+    fun endOfDay(millis: Long): Long {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = startOfDay(millis)
+        cal.add(Calendar.DAY_OF_MONTH, 1)
+        return cal.timeInMillis - 1
+    }
+
     fun formatMonthYear(millis: Long, locale: Locale = Locale.getDefault()): String =
         SimpleDateFormat("MMM yy", locale).format(Date(millis))
 }

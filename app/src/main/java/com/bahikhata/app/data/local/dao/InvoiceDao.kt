@@ -54,6 +54,13 @@ interface InvoiceDao {
     )
     suspend fun maxSequence(businessId: Long, financialYear: String): Int
 
+    @Transaction
+    @Query("SELECT * FROM invoices WHERE businessId = :businessId ORDER BY id ASC")
+    suspend fun listWithItemsByBusiness(businessId: Long): List<InvoiceWithItems>
+
+    @Query("SELECT * FROM invoices WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): InvoiceEntity?
+
     @Query("UPDATE invoices SET status = :status, updatedAt = :now WHERE id = :id")
     suspend fun setStatus(id: Long, status: String, now: Long = System.currentTimeMillis())
 }
