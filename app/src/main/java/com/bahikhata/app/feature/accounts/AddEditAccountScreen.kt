@@ -78,6 +78,22 @@ fun AddEditAccountScreen(
         )
     }
     var openingTouched by remember(existing) { mutableStateOf(false) }
+    var dueDate by remember(existing) { mutableStateOf(existing?.dueDate) }
+    // Due-date alerts need the notification permission on Android 13+.
+    val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+    // Contact picker: the system grants read access to the one picked row,
+    // so the app never needs the contacts permission.
+    val contactPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+        com.bahikhata.app.core.util.ContactPicker.read(context, uri)?.let { (pickedName, pickedPhone) ->
+            if (name.isBlank()) name = pickedName
+            pickedPhone?.let { phone = it }
+        }
+    }
     // Default direction follows the type until the user picks one.
     if (!openingTouched && existing == null) {
         theyOweMe = relationship.isReceivable
@@ -103,6 +119,12 @@ fun AddEditAccountScreen(
             label = { Text(stringResource(R.string.account_name)) },
             modifier = Modifier.fillMaxWidth()
         )
+        androidx.compose.material3.OutlinedButton(
+            onClick = {
+                runCatching { contactPicker.launch(com.bahikhata.app.core.util.ContactPicker.intent()) }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(stringResource(R.string.pick_contact)) }
         DropDownField(
             value = relationship.label(),
             label = stringResource(R.string.account_type),
@@ -152,6 +174,33 @@ fun AddEditAccountScreen(
                 label = { Text(stringResource(R.string.opening_i_owe)) }
             )
         }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            if (dueDate != null) {
+                com.bahikhata.app.core.designsystem.DateField(
+                    label = stringResource(R.string.payment_due_on),
+                    millis = dueDate!!,
+                    onPick = { dueDate = it },
+                    modifier = Modifier.weight(1f)
+                )
+                androidx.compose.material3.TextButton(onClick = { dueDate = null }) {
+                    Text(stringResource(R.string.remove))
+                }
+            } else {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        dueDate = com.bahikhata.app.core.util.DateUtils.startOfToday() + 7L * 86_400_000L
+                        if (android.os.Build.VERSION.SDK_INT >= 33) {
+                            notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.set_due_date)) }
+            }
+        }
         OutlinedTextField(
             value = notes,
             onValueChange = { notes = it },
@@ -179,7 +228,8 @@ fun AddEditAccountScreen(
                     name, relationship,
                     phone.ifBlank { null }, email.ifBlank { null },
                     address.ifBlank { null }, openingPaise,
-                    notes.ifBlank { null }, onDone
+                    notes.ifBlank { null }, onDone,
+                    dueDate = dueDate
                 )
             },
             enabled = !saving,

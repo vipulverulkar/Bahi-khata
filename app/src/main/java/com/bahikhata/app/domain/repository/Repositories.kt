@@ -70,6 +70,12 @@ interface TransactionRepository {
     /** Live transactions of a business in [from, to] (inclusive). */
     fun observeInRange(businessId: Long, from: Long, to: Long): Flow<List<LedgerTransaction>>
     suspend fun transactionsInRange(businessId: Long, from: Long, to: Long): List<LedgerTransaction>
+    /** Entries list (newest first) with search and filters, up to [limit] rows. */
+    fun observeEntries(
+        businessId: Long,
+        filter: com.bahikhata.app.domain.model.EntryFilter,
+        limit: Int
+    ): Flow<List<com.bahikhata.app.domain.model.EntryListItem>>
 }
 
 interface BusinessRepository {
@@ -141,6 +147,48 @@ interface InvoiceRepository {
         status: InvoiceStatus,
         paymentMode: PaymentMode = PaymentMode.CASH
     ): Result<Unit>
+    /**
+     * Replaces an unpaid invoice's items and details. The number, customer
+     * and financial year stay fixed; the khata charge and stock follow.
+     */
+    suspend fun updateInvoice(
+        invoiceId: Long,
+        issueDate: Long,
+        dueDate: Long?,
+        placeOfSupply: String?,
+        isInterState: Boolean,
+        notes: String?,
+        items: List<InvoiceItem>
+    ): Result<Unit>
+    /**
+     * Issues a credit note against an invoice (returns, discounts). Lowers
+     * the customer's balance and returns stocked items to stock.
+     */
+    suspend fun createCreditNote(
+        originalInvoiceId: Long,
+        issueDate: Long,
+        notes: String?,
+        items: List<InvoiceItem>
+    ): Result<Long>
+    /** Credit notes raised against an invoice, oldest first. */
+    suspend fun creditNotes(invoiceId: Long): List<InvoiceSummary>
+    /** Invoices and credit notes issued in [from, to], with items (for reports). */
+    fun observeInRange(businessId: Long, from: Long, to: Long): Flow<List<Invoice>>
+}
+
+/** When a reminder was last sent to each account, and logging new ones. */
+interface ReminderRepository {
+    /** accountId -> (last sent millis, times sent). */
+    fun observeLastSent(businessId: Long): Flow<Map<Long, Pair<Long, Int>>>
+    suspend fun logSent(accountId: Long, channel: String, message: String, amountMinor: Long): Result<Unit>
+}
+
+interface AuditRepository {
+    /**
+     * Activity log, newest first. Empty for users without settings access:
+     * the log shows every staff member's actions. [actions] null = all.
+     */
+    fun observeLog(businessId: Long, actions: List<String>?, limit: Int): Flow<List<com.bahikhata.app.domain.model.AuditEntry>>
 }
 
 interface SettingsRepository {
@@ -159,4 +207,6 @@ interface SettingsRepository {
     suspend fun setAutoBackup(enabled: Boolean)
     fun observeSecureScreen(): Flow<Boolean>
     suspend fun setSecureScreen(enabled: Boolean)
+    fun observeDueAlerts(): Flow<Boolean>
+    suspend fun setDueAlerts(enabled: Boolean)
 }

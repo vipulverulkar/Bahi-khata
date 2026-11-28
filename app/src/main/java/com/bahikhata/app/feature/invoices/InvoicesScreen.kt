@@ -92,12 +92,22 @@ fun InvoicesScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        invoice.status.name,
+                                        buildString {
+                                            if (invoice.kind == com.bahikhata.app.domain.model.InvoiceKind.CREDIT_NOTE) {
+                                                append(stringResource(R.string.txn_credit_note))
+                                                append(" · ")
+                                            }
+                                            append(statusLabel(invoice.status))
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = statusColor(invoice.status)
                                     )
                                 }
-                                AmountText(paise = invoice.grandTotalMinor)
+                                // Credit notes take money off, so show them as negative.
+                                AmountText(
+                                    paise = if (invoice.kind == com.bahikhata.app.domain.model.InvoiceKind.CREDIT_NOTE)
+                                        -invoice.grandTotalMinor else invoice.grandTotalMinor
+                                )
                             }
                         }
                     }
@@ -106,6 +116,16 @@ fun InvoicesScreen(
         }
     }
 }
+
+@Composable
+fun statusLabel(status: InvoiceStatus): String = stringResource(
+    when (status) {
+        InvoiceStatus.DRAFT -> R.string.status_draft
+        InvoiceStatus.ISSUED -> R.string.status_issued
+        InvoiceStatus.PAID -> R.string.status_paid
+        InvoiceStatus.CANCELLED -> R.string.status_cancelled
+    }
+)
 
 @Composable
 fun statusColor(status: InvoiceStatus): androidx.compose.ui.graphics.Color {

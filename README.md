@@ -7,19 +7,24 @@ Room (single source of truth), Hilt, Navigation Compose, DataStore, WorkManager.
 Product spec: [Bahi_Khata_Android_Development_Blueprint.md](Bahi_Khata_Android_Development_Blueprint.md)
 Original brief: [Prompt.md](Prompt.md)
 
-## Features (Release 1 + 2 scope, implemented)
+## Features
 
-- Onboarding: splash, welcome, language (EN/HI), business/personal profile, PIN + biometric
+- Onboarding: language (EN/HI), business/personal profile, PIN + biometric
+- Security: re-lock after 30 s in the background, lock / switch user, hidden from recents and screenshots (toggle), escalating PIN lockouts, forgot-PIN recovery
+- Staff: separate PINs and roles (manager, cashier); permissions enforced in the data layer, and every entry records who made it
 - Multi-business workspaces with strict `businessId` isolation + switcher
-- Dashboard: receivable/payable, today's received/paid, counts, recent transactions
-- Accounts: customers, suppliers, personal contacts; search, filter, archive (history preserved)
-- Transactions: money received/paid, validation, idempotency keys, audited reversals
-- Ledger: running balances, debit/credit mapping per relationship, PDF/CSV export + share
-- Reports: date-range totals, net balance, transaction counts (reconcile with ledger)
-- Reminders: editable EN/HI templates, WhatsApp deep link, Sharesheet (explicit user action only)
+- Dashboard: receivable/payable (advances included), today's received/paid, recent entries
+- Accounts: customers, suppliers, personal; search by name or phone, opening balance with direction, payment due date, pick from contacts, archive with balance warning
+- Entries: record received/paid with notes and receipt photos (double-tap safe); searchable list with type, mode and date filters
+- Ledger: running balances, debit/credit mapping, author on each row, filtered PDF/CSV export
+- Invoices: GST invoices posted to the khata, edit while unpaid, credit notes, mark paid, cancel (reverses entries and stock); lines can come from stock
+- Inventory: stock items and movements; invoices and credit notes move stock automatically
+- Reports: summary, profit & loss, ageing, GST summary, day book, cash book, stock value; PDF and Excel (CSV) export
+- Reminders: WhatsApp / SMS / share, overdue first, reminder history, step-through bulk reminders, daily payments-due notification
+- Activity log: every change with who made it (owner and managers)
 - UPI: merchant UPI intent + QR generation; payments are **never** auto-confirmed
-- Backup: AES-256-GCM encrypted export/restore with checksum records + daily WorkManager job
-- Settings: language (live switch), theme (system/light/dark), PIN lock, about
+- Backup: password-encrypted (PBKDF2 + AES-256-GCM), includes everything plus receipts and logos, save anywhere or copy daily to a folder, restores on any phone
+- Not built yet: cloud sync (needs a backend; see [docs/cloud-sync-design.md](docs/cloud-sync-design.md))
 
 ## Project structure
 

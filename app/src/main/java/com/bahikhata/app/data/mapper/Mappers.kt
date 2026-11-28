@@ -64,7 +64,8 @@ fun AccountEntity.toDomain() = Account(
     notes = notes,
     isActive = isActive,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    dueDate = dueDate
 )
 
 fun Account.toEntity() = AccountEntity(
@@ -80,7 +81,8 @@ fun Account.toEntity() = AccountEntity(
     notes = notes,
     isActive = isActive,
     createdAt = createdAt,
-    updatedAt = updatedAt
+    updatedAt = updatedAt,
+    dueDate = dueDate
 )
 
 fun TransactionEntity.toDomain() = LedgerTransaction(
@@ -100,7 +102,9 @@ fun TransactionEntity.toDomain() = LedgerTransaction(
     version = version,
     isReversed = isReversed,
     idempotencyKey = idempotencyKey,
-    reversesTransactionId = reversesTransactionId
+    reversesTransactionId = reversesTransactionId,
+    createdByStaffId = createdByStaffId,
+    createdBy = createdBy
 )
 
 fun InvoiceItemEntity.toDomain() = InvoiceItem(
@@ -109,7 +113,8 @@ fun InvoiceItemEntity.toDomain() = InvoiceItem(
     hsnCode = hsnCode,
     quantityMilli = quantityMilli,
     rateMinor = rateMinor,
-    gstRateBps = gstRateBps
+    gstRateBps = gstRateBps,
+    stockItemId = stockItemId
 )
 
 fun StockItem.toEntity() =
@@ -161,7 +166,8 @@ fun InvoiceItem.toEntity(invoiceId: Long) =
         quantityMilli = quantityMilli,
         rateMinor = rateMinor,
         gstRateBps = gstRateBps,
-        lineTotalMinor = 0L
+        lineTotalMinor = 0L,
+        stockItemId = stockItemId
     )
 
 fun AttachmentEntity.toDomain() = Attachment(
@@ -189,5 +195,7 @@ fun LedgerTransaction.toEntity() = TransactionEntity(
     version = version,
     isReversed = isReversed,
     idempotencyKey = idempotencyKey,
-    reversesTransactionId = reversesTransactionId
+    reversesTransactionId = reversesTransactionId,
+    createdByStaffId = createdByStaffId,
+    createdBy = createdBy
 )

@@ -62,8 +62,10 @@ object PdfGenerator {
 
         drawLine(business.name, titlePaint, 22f)
         business.gstin?.let { drawLine("GSTIN: $it", smallPaint, 14f) }
-        drawLine("TAX INVOICE", headerPaint, 20f)
-        drawLine("Invoice: ${invoice.invoiceNumber}", bodyPaint)
+        val isCreditNote = invoice.kind == com.bahikhata.app.domain.model.InvoiceKind.CREDIT_NOTE
+        drawLine(if (isCreditNote) "CREDIT NOTE" else "TAX INVOICE", headerPaint, 20f)
+        drawLine((if (isCreditNote) "Credit note: " else "Invoice: ") + invoice.invoiceNumber, bodyPaint)
+        invoice.originalInvoiceNumber?.let { drawLine("Against invoice: $it", bodyPaint) }
         invoice.accountName?.let { drawLine("Bill to: $it", bodyPaint) }
         drawLine("Date: ${DateUtils.formatDay(invoice.issueDate)}", bodyPaint)
         invoice.dueDate?.let { drawLine("Due: ${DateUtils.formatDay(it)}", bodyPaint) }

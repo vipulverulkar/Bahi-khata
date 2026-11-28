@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.room.Room
 import androidx.work.WorkManager
 import com.bahikhata.app.core.database.BahiKhataDatabase
+import com.bahikhata.app.core.security.StaffSession
 import com.bahikhata.app.core.database.MIGRATION_1_2
 import com.bahikhata.app.core.database.MIGRATION_2_3
 import com.bahikhata.app.core.database.MIGRATION_3_4
 import com.bahikhata.app.core.database.MIGRATION_4_5
+import com.bahikhata.app.core.database.MIGRATION_5_6
 import com.bahikhata.app.core.datastore.PreferencesManager
 import com.bahikhata.app.core.security.BiometricHelper
 import com.bahikhata.app.core.security.PinManager
@@ -42,23 +44,32 @@ object AppModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): BahiKhataDatabase =
         Room.databaseBuilder(context, BahiKhataDatabase::class.java, BahiKhataDatabase.NAME)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .build()
 
     @Provides
     @Singleton
-    fun provideAccountRepository(db: BahiKhataDatabase): AccountRepository =
-        AccountRepositoryImpl(db)
+    fun provideAccountRepository(
+        db: BahiKhataDatabase,
+        session: StaffSession
+    ): AccountRepository =
+        AccountRepositoryImpl(db, session)
 
     @Provides
     @Singleton
-    fun provideTransactionRepository(db: BahiKhataDatabase): TransactionRepository =
-        TransactionRepositoryImpl(db)
+    fun provideTransactionRepository(
+        db: BahiKhataDatabase,
+        session: StaffSession
+    ): TransactionRepository =
+        TransactionRepositoryImpl(db, session)
 
     @Provides
     @Singleton
-    fun provideBusinessRepository(db: BahiKhataDatabase): BusinessRepository =
-        BusinessRepositoryImpl(db)
+    fun provideBusinessRepository(
+        db: BahiKhataDatabase,
+        session: StaffSession
+    ): BusinessRepository =
+        BusinessRepositoryImpl(db, session)
 
     @Provides
     @Singleton
@@ -67,18 +78,47 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideInvoiceRepository(db: BahiKhataDatabase): InvoiceRepository =
-        InvoiceRepositoryImpl(db)
+    fun provideInvoiceRepository(
+        db: BahiKhataDatabase,
+        session: StaffSession
+    ): InvoiceRepository =
+        InvoiceRepositoryImpl(db, session)
 
     @Provides
     @Singleton
-    fun provideStockRepository(db: BahiKhataDatabase): StockRepository =
-        StockRepositoryImpl(db)
+    fun provideStockRepository(
+        db: BahiKhataDatabase,
+        session: StaffSession
+    ): StockRepository =
+        StockRepositoryImpl(db, session)
 
     @Provides
     @Singleton
-    fun provideStaffRepository(db: BahiKhataDatabase): StaffRepository =
-        StaffRepositoryImpl(db)
+    fun provideStaffRepository(
+        db: BahiKhataDatabase,
+        session: StaffSession
+    ): StaffRepository =
+        StaffRepositoryImpl(db, session)
+
+    @Provides
+    @Singleton
+    fun provideAuditRepository(
+        db: BahiKhataDatabase,
+        session: StaffSession
+    ): com.bahikhata.app.domain.repository.AuditRepository =
+        com.bahikhata.app.data.repository.AuditRepositoryImpl(db, session)
+
+    @Provides
+    @Singleton
+    fun provideReminderRepository(
+        db: BahiKhataDatabase,
+        session: StaffSession
+    ): com.bahikhata.app.domain.repository.ReminderRepository =
+        com.bahikhata.app.data.repository.ReminderRepositoryImpl(db, session)
+
+    @Provides
+    fun provideActorSource(session: StaffSession): com.bahikhata.app.domain.model.ActorSource =
+        session
 
     @Provides
     @Singleton

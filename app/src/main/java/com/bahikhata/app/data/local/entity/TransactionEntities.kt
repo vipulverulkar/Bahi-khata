@@ -46,7 +46,11 @@ data class TransactionEntity(
     val version: Int = 1,
     val isReversed: Boolean = false,
     val idempotencyKey: String? = null,
-    val reversesTransactionId: Long? = null
+    val reversesTransactionId: Long? = null,
+    /** Staff member who recorded the entry; null for the owner. */
+    val createdByStaffId: Long? = null,
+    /** Who recorded it: [com.bahikhata.app.domain.model.ActorLabel] value. Null on old rows. */
+    val createdBy: String? = null
 )
 
 @Entity(

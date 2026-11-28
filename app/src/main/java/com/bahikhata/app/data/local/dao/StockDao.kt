@@ -26,7 +26,7 @@ interface StockDao {
     @Query("SELECT * FROM stock_items WHERE businessId = :businessId AND isActive = 1 AND quantityMilli <= reorderLevelMilli ORDER BY name COLLATE NOCASE ASC")
     suspend fun lowStock(businessId: Long): List<StockItemEntity>
 
-    @Query("SELECT * FROM stock_items WHERE businessId = :businessId AND isActive = 1 AND name LIKE '%' || :query || '%' ORDER BY name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM stock_items WHERE businessId = :businessId AND isActive = 1 AND (name LIKE '%' || :query || '%' ESCAPE '\\' OR sku LIKE '%' || :query || '%' ESCAPE '\\') ORDER BY name COLLATE NOCASE ASC")
     fun search(businessId: Long, query: String): Flow<List<StockItemEntity>>
 
     @Query("UPDATE stock_items SET isActive = 0, updatedAt = :now WHERE id = :id")

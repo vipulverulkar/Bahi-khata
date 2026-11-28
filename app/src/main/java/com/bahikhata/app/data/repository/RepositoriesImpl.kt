@@ -36,13 +36,20 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.bahikhata.app.domain.model.ActorSource
+import com.bahikhata.app.domain.model.Permission
+import com.bahikhata.app.domain.model.label
+import com.bahikhata.app.domain.model.require
+import com.bahikhata.app.domain.model.requireBusiness
+import com.bahikhata.app.domain.model.staffId
 
 /** Escapes LIKE wildcards so user text is matched literally (ESCAPE '\'). */
 internal fun escapeLike(query: String): String =
     query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 class AccountRepositoryImpl @Inject constructor(
-    private val db: BahiKhataDatabase
+    private val db: BahiKhataDatabase,
+    private val actor: ActorSource = ActorSource.OWNER
 ) : AccountRepository {
 
     override fun observeAccounts(businessId: Long): Flow<List<Account>> =
@@ -57,6 +64,8 @@ class AccountRepositoryImpl @Inject constructor(
         db.accountDao().getById(accountId)?.toDomain()
 
     override suspend fun saveAccount(account: Account): Result<Long> = runCatchingResult {
+        actor.require(Permission.MANAGE_ACCOUNTS)
+        actor.requireBusiness(account.businessId)
         require(account.name.isNotBlank()) { "Account name cannot be empty" }
         require(AccountingEngine.validatePhone(account.phone)) { "Invalid phone number" }
         Outbox.atomic(db) {
@@ -87,7 +96,8 @@ class AccountRepositoryImpl @Inject constructor(
                             accountId = existing.id,
                             action = "EDIT_OPENING_BALANCE",
                             previousValue = "amountMinor=${existing.openingBalanceMinor}",
-                            newValue = "amountMinor=${account.openingBalance.paise}"
+                            newValue = "amountMinor=${account.openingBalance.paise}",
+                            actor = actor.label()
                         )
                     )
                 }
@@ -107,8 +117,10 @@ class AccountRepositoryImpl @Inject constructor(
     }
 
     override suspend fun archiveAccount(accountId: Long): Result<Unit> = runCatchingResult {
+        actor.require(Permission.MANAGE_ACCOUNTS)
         val account = db.accountDao().getById(accountId)
             ?: throw IllegalArgumentException("Account not found")
+        actor.requireBusiness(account.businessId)
         Outbox.atomic(db) {
             // Preserve financial history: archive instead of deleting.
             db.accountDao().archive(accountId)
@@ -147,7 +159,8 @@ class AccountRepositoryImpl @Inject constructor(
 }
 
 class TransactionRepositoryImpl @Inject constructor(
-    private val db: BahiKhataDatabase
+    private val db: BahiKhataDatabase,
+    private val actor: ActorSource = ActorSource.OWNER
 ) : TransactionRepository {
 
     override fun observeByAccount(accountId: Long): Flow<List<LedgerTransaction>> =
@@ -173,9 +186,11 @@ class TransactionRepositoryImpl @Inject constructor(
         filePath: String,
         mimeType: String
     ): Result<Long> = runCatchingResult {
+        actor.require(Permission.RECORD_CASH)
         require(filePath.isNotBlank()) { "Receipt file path cannot be empty" }
-        db.transactionDao().getById(transactionId)
+        val tx = db.transactionDao().getById(transactionId)
             ?: throw IllegalArgumentException("Transaction not found")
+        actor.requireBusiness(tx.businessId)
         db.attachmentDao().insert(
             AttachmentEntity(
                 uuid = UUID.randomUUID().toString(),
@@ -188,6 +203,7 @@ class TransactionRepositoryImpl @Inject constructor(
 
     override suspend fun removeAttachment(attachmentId: Long): Result<Unit> =
         runCatchingResult {
+            actor.require(Permission.EDIT_TXN)
             val existing = db.attachmentDao().getById(attachmentId)
                 ?: throw IllegalArgumentException("Attachment not found")
             db.attachmentDao().delete(existing)
@@ -209,11 +225,13 @@ class TransactionRepositoryImpl @Inject constructor(
         notes: String?,
         reason: String?
     ): Result<Unit> = runCatchingResult {
+        actor.require(Permission.EDIT_TXN)
         require(AccountingEngine.validateAmount(amount)) {
             "Transaction amount must be greater than zero"
         }
         val existing = db.transactionDao().getById(transactionId)
             ?: throw IllegalArgumentException("Transaction not found")
+        actor.requireBusiness(existing.businessId)
         require(!existing.isReversed) {
             "Reversed transactions cannot be edited"
         }
@@ -256,7 +274,8 @@ class TransactionRepositoryImpl @Inject constructor(
                     previousValue = previous,
                     newValue = "type=${type.name};amountMinor=${amount.paise}" +
                         ";mode=${paymentMode.name};date=$transactionDate",
-                    reason = reason?.takeIf { it.isNotBlank() }
+                    reason = reason?.takeIf { it.isNotBlank() },
+                    actor = actor.label()
                 )
             )
             Outbox.enqueue(
@@ -267,6 +286,8 @@ class TransactionRepositoryImpl @Inject constructor(
 
     override suspend fun recordTransaction(transaction: LedgerTransaction): Result<Long> =
         runCatchingResult {
+            actor.require(Permission.RECORD_CASH)
+            actor.requireBusiness(transaction.businessId)
             require(AccountingEngine.validateAmount(transaction.amount)) {
                 "Transaction amount must be greater than zero"
             }
@@ -284,7 +305,10 @@ class TransactionRepositoryImpl @Inject constructor(
                 if (!key.isNullOrBlank()) {
                     db.transactionDao().findByIdempotencyKey(key)?.let { return@withTransaction it.id }
                 }
-                val entity = transaction.toEntity()
+                val entity = transaction.toEntity().copy(
+                    createdByStaffId = actor.staffId(),
+                    createdBy = actor.label()
+                )
                 val id = db.transactionDao().insert(entity)
                 db.auditLogDao().insert(
                     AuditLogEntity(
@@ -292,7 +316,8 @@ class TransactionRepositoryImpl @Inject constructor(
                         accountId = transaction.accountId,
                         transactionId = id,
                         action = "CREATE_${transaction.type.name}",
-                        newValue = "amountMinor=${transaction.amount.paise}"
+                        newValue = "amountMinor=${transaction.amount.paise}",
+                        actor = actor.label()
                     )
                 )
                 Outbox.enqueue(
@@ -304,12 +329,14 @@ class TransactionRepositoryImpl @Inject constructor(
 
     override suspend fun reverseTransaction(transactionId: Long, reason: String?): Result<Long> =
         runCatchingResult {
+            actor.require(Permission.REVERSE_TXN)
             val original = db.transactionDao().getById(transactionId)
                 ?: throw IllegalArgumentException("Transaction not found")
+            actor.requireBusiness(original.businessId)
             require(!original.toDomain().isInvoiceLinked) {
                 "Invoice entries change only through the invoice (cancel it instead)"
             }
-            db.withTransaction { LedgerWrites.reverse(db, original, reason) }
+            db.withTransaction { LedgerWrites.reverse(db, actor, original, reason) }
         }
 
     override suspend fun ledger(accountId: Long): Result<List<LedgerRow>> = runCatchingResult {
@@ -352,10 +379,33 @@ class TransactionRepositoryImpl @Inject constructor(
     ): List<LedgerTransaction> =
         db.transactionDao().listByBusinessAndRange(businessId, from, to)
             .map { it.toDomain() }
+
+    override fun observeEntries(
+        businessId: Long,
+        filter: com.bahikhata.app.domain.model.EntryFilter,
+        limit: Int
+    ): Flow<List<com.bahikhata.app.domain.model.EntryListItem>> {
+        val text = filter.query.trim()
+        // "500" or "1,250.50" also finds entries of exactly that amount.
+        val amount = Money.parseInput(text)?.paise ?: -1L
+        return db.transactionDao().observeEntries(
+            businessId = businessId,
+            query = escapeLike(text),
+            amountMinor = amount,
+            type = filter.type?.name,
+            mode = filter.mode?.name,
+            from = filter.from,
+            to = filter.to,
+            limit = limit.coerceIn(1, 10_000)
+        ).map { rows ->
+            rows.map { com.bahikhata.app.domain.model.EntryListItem(it.tx.toDomain(), it.accountName) }
+        }
+    }
 }
 
 class BusinessRepositoryImpl @Inject constructor(
-    private val db: BahiKhataDatabase
+    private val db: BahiKhataDatabase,
+    private val actor: ActorSource = ActorSource.OWNER
 ) : BusinessRepository {
 
     override fun observeBusinesses(): Flow<List<Business>> =
@@ -371,6 +421,8 @@ class BusinessRepositoryImpl @Inject constructor(
         db.businessDao().getById(businessId)?.toDomain()
 
     override suspend fun saveBusiness(business: Business): Result<Long> = runCatchingResult {
+        actor.require(Permission.MANAGE_SETTINGS)
+        if (business.id != 0L) actor.requireBusiness(business.id)
         require(business.name.isNotBlank()) { "Business name cannot be empty" }
         Outbox.atomic(db) {
             if (business.id == 0L) {
@@ -396,6 +448,8 @@ class BusinessRepositoryImpl @Inject constructor(
     }
 
     override suspend fun archiveBusiness(businessId: Long): Result<Unit> = runCatchingResult {
+        actor.require(Permission.MANAGE_SETTINGS)
+        actor.requireBusiness(businessId)
         val business = db.businessDao().getById(businessId)
             ?: throw IllegalArgumentException("Business not found")
         Outbox.atomic(db) {
@@ -433,6 +487,8 @@ class BusinessRepositoryImpl @Inject constructor(
         businessId: Long,
         prefs: BusinessPrefs
     ): Result<Unit> = runCatchingResult {
+        actor.require(Permission.MANAGE_SETTINGS)
+        actor.requireBusiness(businessId)
         require(prefs.currencyCode in BusinessPrefs.SUPPORTED_CURRENCIES) {
             "Unsupported currency"
         }
@@ -467,6 +523,8 @@ class BusinessRepositoryImpl @Inject constructor(
         upiId: String,
         merchantName: String
     ): Result<Unit> = runCatchingResult {
+        actor.require(Permission.MANAGE_SETTINGS)
+        actor.requireBusiness(businessId)
         require(UpiHelper.isValidUpiId(upiId)) {
             "Enter a valid UPI ID (name@bank)"
         }

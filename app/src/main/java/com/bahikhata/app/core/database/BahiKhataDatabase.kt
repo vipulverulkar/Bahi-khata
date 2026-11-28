@@ -56,7 +56,7 @@ import com.bahikhata.app.data.local.entity.UserEntity
         StaffEntity::class,
         SyncOutboxEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class BahiKhataDatabase : RoomDatabase() {

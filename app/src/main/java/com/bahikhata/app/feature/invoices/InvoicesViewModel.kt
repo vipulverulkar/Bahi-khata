@@ -40,15 +40,31 @@ class InvoicesViewModel @Inject constructor(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 }
 
+enum class EditorMode { NEW, EDIT, CREDIT_NOTE }
+
 @HiltViewModel
 class InvoiceEditorViewModel @Inject constructor(
     private val createInvoice: CreateInvoiceUseCase,
+    private val invoices: InvoiceRepository,
     private val accounts: AccountRepository,
+    private val stock: com.bahikhata.app.domain.repository.StockRepository,
     private val settings: SettingsRepository,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
     private val presetAccountId: Long = savedStateHandle.get<Long>("accountId") ?: -1L
+    private val editId: Long = savedStateHandle.get<Long>("invoiceId") ?: -1L
+    private val creditFor: Long = savedStateHandle.get<Long>("creditFor") ?: -1L
+
+    val mode: EditorMode = when {
+        editId > 0 -> EditorMode.EDIT
+        creditFor > 0 -> EditorMode.CREDIT_NOTE
+        else -> EditorMode.NEW
+    }
+
+    /** The invoice being edited, or the one being credited. */
+    private val _source = MutableStateFlow<Invoice?>(null)
+    val source: StateFlow<Invoice?> = _source
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val accountOptions: StateFlow<List<Account>> =
@@ -57,14 +73,31 @@ class InvoiceEditorViewModel @Inject constructor(
             else accounts.observeAccounts(businessId)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val stockOptions: StateFlow<List<com.bahikhata.app.domain.model.StockItem>> =
+        settings.observeActiveBusinessId().flatMapLatest { businessId ->
+            if (businessId == null) flowOf(emptyList())
+            else stock.observeItems(businessId)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private val _savedId = MutableStateFlow<Long?>(null)
     val savedId: StateFlow<Long?> = _savedId
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving
+
+    init {
+        val sourceId = if (mode == EditorMode.EDIT) editId else creditFor
+        if (sourceId > 0) {
+            viewModelScope.launch { _source.value = invoices.getInvoice(sourceId) }
+        }
+    }
+
     fun preselectedAccount(options: List<Account>): Account? =
-        options.firstOrNull { it.id == presetAccountId }
+        options.firstOrNull { it.id == (_source.value?.accountId ?: presetAccountId) }
 
     fun save(
         accountId: Long?,
@@ -76,30 +109,46 @@ class InvoiceEditorViewModel @Inject constructor(
         items: List<InvoiceItem>,
         invalidMessage: String
     ) {
+        if (_saving.value || _savedId.value != null) return
         if (items.isEmpty()) {
             _error.value = invalidMessage
             return
         }
+        _saving.value = true
         viewModelScope.launch {
-            val businessId = settings.getActiveBusinessId()
-            if (businessId == null) {
-                _error.value = invalidMessage
-                return@launch
+            val result: Result<Long> = when (mode) {
+                EditorMode.EDIT -> when (val r = invoices.updateInvoice(
+                    editId, issueDate, dueDate, placeOfSupply?.ifBlank { null },
+                    isInterState, notes?.ifBlank { null }, items
+                )) {
+                    is Result.Success -> Result.Success(editId)
+                    is Result.Error -> r
+                    Result.Loading -> Result.Loading
+                }
+                EditorMode.CREDIT_NOTE -> invoices.createCreditNote(
+                    creditFor, issueDate, notes?.ifBlank { null }, items
+                )
+                EditorMode.NEW -> {
+                    val businessId = settings.getActiveBusinessId()
+                    if (businessId == null) Result.Error(invalidMessage)
+                    else createInvoice(
+                        businessId = businessId,
+                        accountId = accountId,
+                        issueDate = issueDate,
+                        dueDate = dueDate,
+                        placeOfSupply = placeOfSupply?.ifBlank { null },
+                        isInterState = isInterState,
+                        notes = notes?.ifBlank { null },
+                        items = items
+                    )
+                }
             }
-            when (val result = createInvoice(
-                businessId = businessId,
-                accountId = accountId,
-                issueDate = issueDate,
-                dueDate = dueDate,
-                placeOfSupply = placeOfSupply?.ifBlank { null },
-                isInterState = isInterState,
-                notes = notes?.ifBlank { null },
-                items = items
-            )) {
+            when (result) {
                 is Result.Success -> _savedId.value = result.data
                 is Result.Error -> _error.value = result.message
                 Result.Loading -> Unit
             }
+            _saving.value = false
         }
     }
 }
@@ -113,7 +162,8 @@ data class InvoiceDetailUiState(
     val error: String? = null,
     /** Non-fatal message, e.g. a rejected status change. */
     val message: String? = null,
-    val sharedFile: java.io.File? = null
+    val sharedFile: java.io.File? = null,
+    val creditNotes: List<InvoiceSummary> = emptyList()
 )
 
 @HiltViewModel
@@ -144,6 +194,7 @@ class InvoiceDetailViewModel @Inject constructor(
             val business = businesses.getBusiness(invoice.businessId)
             _state.value = InvoiceDetailUiState(
                 invoice = invoice,
+                creditNotes = invoices.creditNotes(invoice.id),
                 businessName = business?.name.orEmpty(),
                 businessGstin = business?.gstin,
                 currencyCode = business?.currencyCode ?: "INR",

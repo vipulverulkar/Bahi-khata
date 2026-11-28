@@ -107,7 +107,9 @@ class RemindersUiTest {
     @Test
     fun outstandingAccountWithShareAction() {
         val vm = RemindersViewModel(
-            harness.accounts, harness.businesses, harness.settings
+            harness.accounts, harness.businesses,
+            com.bahikhata.app.data.repository.ReminderRepositoryImpl(harness.db),
+            harness.settings
         ).also { vmStore.put("vm${vmIndex++}", it) }
         composeRule.setContent {
             BahiKhataTheme { RemindersScreen(viewModel = vm) }

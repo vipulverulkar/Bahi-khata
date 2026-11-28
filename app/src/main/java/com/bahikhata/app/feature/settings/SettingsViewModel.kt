@@ -63,6 +63,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setSecureScreen(enabled) }
     }
 
+    val dueAlerts: StateFlow<Boolean> =
+        settings.observeDueAlerts()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setDueAlerts(enabled: Boolean) {
+        viewModelScope.launch { settings.setDueAlerts(enabled) }
+    }
+
     private val _prefs = MutableStateFlow(BusinessPrefs())
     val prefs: StateFlow<BusinessPrefs> = _prefs
 

@@ -21,7 +21,9 @@ enum class TransactionType {
     PAID,
     OPENING_BALANCE,
     ADJUSTMENT,
-    REVERSAL;
+    REVERSAL,
+    /** Posted by a credit note: lowers what the customer owes. */
+    CREDIT_NOTE;
 
     companion object {
         fun fromName(name: String): TransactionType =

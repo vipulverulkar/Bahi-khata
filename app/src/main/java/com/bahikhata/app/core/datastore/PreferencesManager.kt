@@ -28,6 +28,7 @@ class PreferencesManager @Inject constructor(
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val AUTO_BACKUP = booleanPreferencesKey("auto_backup")
         val SECURE_SCREEN = booleanPreferencesKey("secure_screen")
+        val DUE_ALERTS = booleanPreferencesKey("due_alerts")
         val BACKUP_TREE_URI = stringPreferencesKey("backup_tree_uri")
     }
 
@@ -84,6 +85,14 @@ class PreferencesManager @Inject constructor(
 
     suspend fun setAutoBackup(enabled: Boolean) {
         context.appDataStore.edit { it[Keys.AUTO_BACKUP] = enabled }
+    }
+
+    /** Daily "payments due" notification; on by default. */
+    fun observeDueAlerts(): Flow<Boolean> =
+        context.appDataStore.data.map { it[Keys.DUE_ALERTS] ?: true }
+
+    suspend fun setDueAlerts(enabled: Boolean) {
+        context.appDataStore.edit { it[Keys.DUE_ALERTS] = enabled }
     }
 
     fun observeSecureScreen(): Flow<Boolean> =

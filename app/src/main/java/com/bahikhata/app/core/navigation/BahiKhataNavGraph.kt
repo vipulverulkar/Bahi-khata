@@ -254,7 +254,8 @@ fun BahiKhataNavGraph(
                     EntriesScreen(
                         onAddTransaction = { mode ->
                             navController.navigate(Routes.addTransaction(mode))
-                        }
+                        },
+                        onOpenLedger = { id -> navController.navigate(Routes.ledger(id)) }
                     )
                 }
                 composable(
@@ -303,6 +304,7 @@ fun BahiKhataNavGraph(
                         onOpenStaff = { navController.navigate(Routes.STAFF) },
                         onChangePin = { navController.navigate(Routes.CHANGE_PIN) },
                         onOpenAbout = { navController.navigate(Routes.ABOUT) },
+                        onOpenAuditLog = { navController.navigate(Routes.AUDIT_LOG) },
                         onLockNow = { lockVm.lockNow() }
                     )
                 }
@@ -310,6 +312,9 @@ fun BahiKhataNavGraph(
                     ChangePinScreen(onDone = { navController.popBackStack() })
                 }
                 composable(Routes.ABOUT) { AboutScreen() }
+                composable(Routes.AUDIT_LOG) {
+                    com.bahikhata.app.feature.audit.AuditLogScreen()
+                }
                 composable(Routes.INVOICES) {
                     InvoicesScreen(
                         onOpenInvoice = { id ->
@@ -321,7 +326,9 @@ fun BahiKhataNavGraph(
                 composable(
                     route = Routes.INVOICE_EDITOR,
                     arguments = listOf(
-                        navArgument("accountId") { type = NavType.LongType; defaultValue = -1L }
+                        navArgument("accountId") { type = NavType.LongType; defaultValue = -1L },
+                        navArgument("invoiceId") { type = NavType.LongType; defaultValue = -1L },
+                        navArgument("creditFor") { type = NavType.LongType; defaultValue = -1L }
                     )
                 ) {
                     InvoiceEditorScreen(
@@ -337,6 +344,9 @@ fun BahiKhataNavGraph(
                     arguments = listOf(navArgument("invoiceId") { type = NavType.LongType })
                 ) {
                     InvoiceDetailScreen(
+                        onEdit = { id -> navController.navigate(Routes.editInvoice(id)) },
+                        onCreditNote = { id -> navController.navigate(Routes.creditNote(id)) },
+                        onOpenInvoice = { id -> navController.navigate("invoice/$id") },
                         onSharePdf = { file ->
                             com.bahikhata.app.core.util.ShareHelper.shareFile(
                                 appContext, file, "application/pdf"

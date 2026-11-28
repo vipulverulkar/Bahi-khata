@@ -289,7 +289,7 @@ fun LedgerScreen(
                                 DateUtils.formatDay(
                                     row.transaction.transactionDate,
                                     pattern = state.datePattern
-                                ),
+                                ) + com.bahikhata.app.core.designsystem.byLine(row.transaction.createdBy),
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Row(

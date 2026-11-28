@@ -65,7 +65,26 @@ interface AuditLogDao {
 
     @Query("SELECT * FROM audit_log WHERE businessId = :businessId ORDER BY createdAt DESC LIMIT 200")
     suspend fun recentByBusiness(businessId: Long): List<AuditLogEntity>
+
+    /** Newest first, with the account name; [allActions] ignores [actions]. */
+    @Query(
+        "SELECT l.*, a.name AS accountName FROM audit_log l " +
+            "LEFT JOIN accounts a ON a.id = l.accountId " +
+            "WHERE l.businessId = :businessId AND (:allActions = 1 OR l.action IN (:actions)) " +
+            "ORDER BY l.createdAt DESC, l.id DESC LIMIT :limit"
+    )
+    fun observePage(
+        businessId: Long,
+        allActions: Boolean,
+        actions: List<String>,
+        limit: Int
+    ): Flow<List<AuditRow>>
 }
+
+data class AuditRow(
+    @androidx.room.Embedded val log: AuditLogEntity,
+    val accountName: String?
+)
 
 @Dao
 interface SettingsDao {

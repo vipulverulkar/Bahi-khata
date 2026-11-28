@@ -22,6 +22,7 @@ fun TransactionType.labelRes(): Int = when (this) {
     TransactionType.OPENING_BALANCE -> R.string.txn_opening
     TransactionType.ADJUSTMENT -> R.string.txn_adjustment
     TransactionType.REVERSAL -> R.string.txn_reversal
+    TransactionType.CREDIT_NOTE -> R.string.txn_credit_note
 }
 
 fun PaymentMode.labelRes(): Int = when (this) {
@@ -40,3 +41,17 @@ fun TransactionType.label(): String = stringResource(labelRes())
 
 @Composable
 fun PaymentMode.label(): String = stringResource(labelRes())
+
+/** Display name for a stored author ([com.bahikhata.app.domain.model.ActorLabel]); null when unknown. */
+@Composable
+fun actorName(stored: String?): String? = when (stored) {
+    null -> null
+    com.bahikhata.app.domain.model.ActorLabel.OWNER -> stringResource(R.string.actor_owner)
+    com.bahikhata.app.domain.model.ActorLabel.SYSTEM -> stringResource(R.string.actor_system)
+    else -> stored
+}
+
+/** "12 Nov 2026 · By Ramesh" style suffix for entry rows. */
+@Composable
+fun byLine(stored: String?): String =
+    actorName(stored)?.let { " · " + stringResource(R.string.recorded_by, it) }.orEmpty()

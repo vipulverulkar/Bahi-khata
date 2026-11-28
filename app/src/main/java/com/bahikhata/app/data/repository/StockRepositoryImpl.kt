@@ -8,6 +8,11 @@ import com.bahikhata.app.data.local.entity.AuditLogEntity
 import com.bahikhata.app.data.local.entity.StockMovementEntity
 import com.bahikhata.app.data.mapper.toDomain
 import com.bahikhata.app.data.mapper.toEntity
+import com.bahikhata.app.domain.model.ActorSource
+import com.bahikhata.app.domain.model.Permission
+import com.bahikhata.app.domain.model.label
+import com.bahikhata.app.domain.model.require
+import com.bahikhata.app.domain.model.requireBusiness
 import com.bahikhata.app.domain.model.StockItem
 import com.bahikhata.app.domain.model.StockMovement
 import com.bahikhata.app.domain.repository.StockRepository
@@ -17,7 +22,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 class StockRepositoryImpl @Inject constructor(
-    private val db: BahiKhataDatabase
+    private val db: BahiKhataDatabase,
+    private val actor: ActorSource = ActorSource.OWNER
 ) : StockRepository {
 
     override fun observeItems(businessId: Long): Flow<List<StockItem>> =
@@ -26,7 +32,7 @@ class StockRepositoryImpl @Inject constructor(
         }
 
     override fun searchItems(businessId: Long, query: String): Flow<List<StockItem>> =
-        db.stockDao().search(businessId, query).map { list ->
+        db.stockDao().search(businessId, escapeLike(query)).map { list ->
             list.map { it.toDomain() }
         }
 
@@ -34,6 +40,8 @@ class StockRepositoryImpl @Inject constructor(
         db.stockDao().getItem(itemId)?.toDomain()
 
     override suspend fun saveItem(item: StockItem): Result<Long> = runCatchingResult {
+        actor.require(Permission.MANAGE_STOCK_MASTER)
+        actor.requireBusiness(item.businessId)
         require(item.name.isNotBlank()) { "Item name cannot be empty" }
         require(item.quantityMilli >= 0) { "Quantity cannot be negative" }
         require(item.reorderLevelMilli >= 0) { "Reorder level cannot be negative" }
@@ -64,7 +72,8 @@ class StockRepositoryImpl @Inject constructor(
                             action = "STOCK_ADJUST",
                             previousValue = "quantityMilli=0",
                             newValue = "quantityMilli=${item.quantityMilli}",
-                            reason = "opening stock"
+                            reason = "opening stock",
+                            actor = actor.label()
                         )
                     )
                 }
@@ -97,8 +106,10 @@ class StockRepositoryImpl @Inject constructor(
     }
 
     override suspend fun archiveItem(itemId: Long): Result<Unit> = runCatchingResult {
+        actor.require(Permission.MANAGE_STOCK_MASTER)
         val existing = db.stockDao().getItem(itemId)
             ?: throw IllegalArgumentException("Item not found")
+        actor.requireBusiness(existing.businessId)
         db.withTransaction {
             db.stockDao().archive(itemId)
             Outbox.enqueue(
@@ -112,43 +123,11 @@ class StockRepositoryImpl @Inject constructor(
         deltaMilli: Long,
         reason: String?
     ): Result<Unit> = runCatchingResult {
-        require(deltaMilli != 0L) { "Adjustment quantity cannot be zero" }
+        actor.require(Permission.ADJUST_STOCK)
         val existing = db.stockDao().getItem(itemId)
             ?: throw IllegalArgumentException("Item not found")
-        require(existing.isActive) { "Archived items cannot be adjusted" }
-        val updated = try {
-            Math.addExact(existing.quantityMilli, deltaMilli)
-        } catch (e: ArithmeticException) {
-            throw IllegalArgumentException("Quantity overflow", e)
-        }
-        require(updated >= 0) {
-            "Not enough stock (have ${formatQty(existing.quantityMilli, existing.unit)})"
-        }
-        val now = System.currentTimeMillis()
-        db.withTransaction {
-            db.stockDao().updateItem(existing.copy(quantityMilli = updated, updatedAt = now))
-            db.stockDao().insertMovement(
-                StockMovementEntity(
-                    itemId = itemId,
-                    deltaMilli = deltaMilli,
-                    resultingMilli = updated,
-                    reason = reason?.takeIf { it.isNotBlank() },
-                    createdAt = now
-                )
-            )
-            db.auditLogDao().insert(
-                AuditLogEntity(
-                    businessId = existing.businessId,
-                    action = "STOCK_ADJUST",
-                    previousValue = "quantityMilli=${existing.quantityMilli}",
-                    newValue = "quantityMilli=$updated",
-                    reason = reason?.takeIf { it.isNotBlank() }
-                )
-            )
-            Outbox.enqueue(
-                db, existing.businessId, Outbox.STOCK_ITEM, existing.uuid, Outbox.ADJUST
-            )
-        }
+        actor.requireBusiness(existing.businessId)
+        db.withTransaction { StockWrites.adjust(db, actor, itemId, deltaMilli, reason) }
     }
 
     override suspend fun movements(itemId: Long): List<StockMovement> =
@@ -156,10 +135,4 @@ class StockRepositoryImpl @Inject constructor(
 
     override suspend fun lowStock(businessId: Long): List<StockItem> =
         db.stockDao().lowStock(businessId).map { it.toDomain() }
-
-    private fun formatQty(milli: Long, unit: String): String {
-        val whole = milli / 1000
-        val frac = (milli % 1000).toString().padStart(3, '0').trimEnd('0')
-        return if (frac.isEmpty()) "$whole $unit" else "$whole.$frac $unit"
-    }
 }

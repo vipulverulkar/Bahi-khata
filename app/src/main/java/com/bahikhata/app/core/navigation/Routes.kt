@@ -22,8 +22,9 @@ object Routes {
     const val BACKUP = "backup"
     const val CHANGE_PIN = "change_pin"
     const val ABOUT = "about"
+    const val AUDIT_LOG = "audit_log"
     const val INVOICES = "invoices"
-    const val INVOICE_EDITOR = "invoice_editor?accountId={accountId}"
+    const val INVOICE_EDITOR = "invoice_editor?accountId={accountId}&invoiceId={invoiceId}&creditFor={creditFor}"
     const val INVOICE = "invoice/{invoiceId}"
     const val INVENTORY = "inventory"
     const val STOCK_EDITOR = "stock_editor?itemId={itemId}"
@@ -33,6 +34,8 @@ object Routes {
     const val BUSINESS_EDITOR = "business_editor?businessId={businessId}"
 
     fun ledger(accountId: Long) = "ledger/$accountId"
+    fun editInvoice(invoiceId: Long) = "invoice_editor?accountId=-1&invoiceId=$invoiceId&creditFor=-1"
+    fun creditNote(invoiceId: Long) = "invoice_editor?accountId=-1&invoiceId=-1&creditFor=$invoiceId"
     fun addTransaction(mode: String, accountId: Long? = null) =
         "add_transaction/$mode?accountId=${accountId ?: -1}&editId=-1"
 

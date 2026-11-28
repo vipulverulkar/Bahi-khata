@@ -24,4 +24,6 @@ class SettingsRepositoryImpl @Inject constructor(
     override suspend fun setAutoBackup(enabled: Boolean) = prefs.setAutoBackup(enabled)
     override fun observeSecureScreen(): Flow<Boolean> = prefs.observeSecureScreen()
     override suspend fun setSecureScreen(enabled: Boolean) = prefs.setSecureScreen(enabled)
+    override fun observeDueAlerts(): Flow<Boolean> = prefs.observeDueAlerts()
+    override suspend fun setDueAlerts(enabled: Boolean) = prefs.setDueAlerts(enabled)
 }
