@@ -27,7 +27,14 @@ fun AboutScreen() {
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
-        Text("Bahi Khata 1.0.0 — offline-first digital ledger.")
+        // Read from the installed package so it always matches the build.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val version = androidx.compose.runtime.remember {
+            runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            }.getOrNull().orEmpty()
+        }
+        Text("Bahi Khata $version — offline-first digital ledger.")
         Text(
             text = stringResource(R.string.privacy_title),
             style = MaterialTheme.typography.titleMedium,
