@@ -87,6 +87,34 @@ Everything lives on the phone, and an encrypted backup brings it all back on any
 - **Restore on any phone** with the password. Restoring twice never duplicates records.
 - **Works offline:** no account, sign-up or internet needed.
 
+## How it compares on the Play Store
+
+Free apps with tens of millions of users already cover this market, so Bahi Khata stands out only on privacy, offline use and staff control. Install figures and prices below come from third-party trackers and comparison sites, which don't always agree; check the live store pages.
+
+| App | Focus | Scale | Price |
+| --- | --- | --- | --- |
+| Khatabook | Ledger, GST/non-GST invoices shared on WhatsApp, payment links, inventory, GST reports | 50M+ installs, rated 4.4 | Free; paid tier reported |
+| OkCredit | Udhar ledger, automatic and bulk SMS/WhatsApp reminders, UPI, billing, stock, loans, 11 languages | Says 30M+ businesses | Free basic plan; Premium adds unlimited SMS |
+| Vyapar | Full GST accounting and invoicing, inventory, multi-user, desktop too | 10M+ installs, rated 4.8 | Paid plans |
+| myBillBook | GST billing, inventory, custom invoices | 10M+ installs, rated 4.4 | Paid plans |
+| Bahi Khata | Ledger, GST invoices with stock and credit notes, reminders, staff roles, seven reports, encrypted backups | Not yet published | Free |
+
+| | Bahi Khata | Khatabook / OkCredit |
+| --- | --- | --- |
+| Account needed | None: no sign-up or phone number | Phone number login |
+| Where data lives | Only on your phone, plus backups you control | Their servers |
+| Works without internet | Fully | Mostly needs internet |
+| Staff permissions and activity log | Owner / manager / cashier, enforced in the data layer, with a log of who changed what | Varies; no activity log seen in their listings |
+| Credit notes, ageing, cash book, day book | Yes | Partly; Vyapar is closest |
+| Automatic SMS to customers | No: you tap send on each message | Yes, including a record of each entry |
+| Cloud sync / several phones | No | Yes |
+| Languages | 2 (English, Hindi) | Up to 11 |
+| Loans, payment collection, brand trust | None | Yes |
+
+**Where Bahi Khata can win:** a privacy-first khata with no account, for owners who don't want customer balances on someone else's server; shops with several staff who need roles and an audit trail; or a branded app for one business, a group of shops or a trade association.
+
+**What it needs to compete head-on:** cloud sync across phones, automatic SMS or WhatsApp entry records to customers, more Indian languages, GSTIN on accounts, purchase cost and expenses, and a Play Store listing with a privacy policy.
+
 ## Not yet available and known limits
 
 - **No cloud sync or multi-phone use yet.** It needs a server, which hasn't been chosen.
@@ -95,3 +123,12 @@ Everything lives on the phone, and an encrypted backup brings it all back on any
 - **Profit & loss is an estimate:** the app doesn't record expenses or what stock cost you.
 - **Stock is valued at sale rate,** because purchase cost isn't recorded.
 - **GST summary is by rate only;** there is no B2B/B2C split because accounts have no GSTIN field. Check it against your GST filing.
+
+## Sources
+
+- [SaaSworthy: Vyapar vs KhataBook vs OkCredit vs myBillBook](https://www.saasworthy.com/compare/vyapar-vs-khatabook-vs-okcredit-vs-mybillbook?pIds=2841%2C8396%2C31224%2C34992)
+- [SourceForge comparison](https://sourceforge.net/software/compare/KhataBook-vs-OkCredit-vs-Vyapar-vs-myBillBook/)
+- [UdyogBook: Best GST billing apps 2026](https://udyogbook.in/blog/best-gst-billing-app-android-india-2026)
+- [Vyop: Best billing software India 2026](https://vyop.in/best-billing-software-india)
+- [AppBrain listing (Khatabook installs and rating)](https://www.appbrain.com/app/khata-billing-easy-invoicing/com.khata.billing)
+- [OkCredit site](https://okcredit.in), [payment reminders](https://okcredit.in/payment-reminder-app) and [FAQ](https://okcredit.in/faq)
