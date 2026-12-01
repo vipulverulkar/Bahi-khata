@@ -136,6 +136,11 @@
     <string name="privacy_body">बही खाता पूरी तरह ऑफ़लाइन काम करता है। आपके खाते, लेन-देन और बैकअप आपके डिवाइस पर रहते हैं और ऐप इन्हें कभी अपलोड नहीं करता। बैकअप आपके चुने पासवर्ड से एन्क्रिप्ट होते हैं, ताकि आप इसकी कॉपी (जैसे Google Drive में) सेव करके दूसरे फ़ोन पर रिस्टोर कर सकें। ऐप हटाने पर उसका डेटा मिट जाता है, पर ऐप के बाहर सेव की गई बैकअप कॉपी नहीं।</string>
     <string name="invoices">चालान</string>
     <string name="new_invoice">नया चालान</string>
+    <string name="bill_type">बिल का प्रकार</string>
+    <string name="bill_type_pakka">पक्का (GST चालान)</string>
+    <string name="bill_type_kacha">कच्चा (बिना GST)</string>
+    <string name="kacha_help">कच्चे बिल खाते में जुड़ते हैं और स्टॉक घटाते हैं, पर GST नहीं लगता और GST रिपोर्ट में नहीं आते।</string>
+    <string name="no_gst">GST नहीं</string>
     <string name="invoice_number">चालान संख्या</string>
     <string name="bill_to">नाम</string>
     <string name="walk_in">बिना खाता (नकद ग्राहक)</string>
@@ -317,6 +322,14 @@
     </plurals>
     <string name="channel_payments_due">देय भुगतान</string>
     <string name="due_alerts">भुगतान देय अलर्ट</string>
+    <string name="view_reminders">रिमाइंडर देखें</string>
+    <string name="reminder_lead_days">देय तिथि से पहले याद दिलाएं</string>
+    <string name="lead_days_due_only">केवल देय और बकाया</string>
+    <string name="lead_days_before">%1$d दिन पहले</string>
+    <string name="reminder_template_label">रिमाइंडर संदेश</string>
+    <string name="save_template">टेम्पलेट सहेजें</string>
+    <string name="reset">रीसेट</string>
+    <string name="auto_remind_due">ऑटो: %1$d देय को याद दिलाएं</string>
     <string name="report_summary">सारांश</string>
     <string name="report_pl">लाभ और हानि</string>
     <string name="report_ageing">बकाया अवधि</string>

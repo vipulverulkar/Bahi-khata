@@ -53,6 +53,28 @@ Status values: **open**, **fixed**, **won't fix** (with a reason).
 - **F7 cloud sync** needs a server. Options: Firebase, Supabase, your own server, or skip it and rely on encrypted backups copied daily to a cloud-synced folder.
 - Possible follow-ups: a GSTIN field on accounts (for a B2B/B2C GST split), purchase price on stock items (for real stock value and profit), and recording expenses (for a fuller profit & loss).
 
+## Follow-up build (2026-12-01)
+
+- **Scheduled auto-reminders (Play-safe, no new permission).** The daily
+  worker reads `reminder_lead_days` (0/1/3/7, default 3) and notifies for
+  due, overdue and upcoming accounts; lines show each due date and a "View
+  reminders" action deep-links to the Reminders screen
+  (`DueReminderWorker.EXTRA_OPEN_REMINDERS` → `MainActivity` →
+  `BahiKhataNavGraph(openReminders)`). The list offers one-tap
+  `startAutoBulk` over `AutoReminderPolicy.autoQueue`, and the message
+  template persists via `reminder_template`. Nothing is sent automatically.
+- **Kacha/pakka bills.** New `InvoiceKind.KACHA_BILL` with
+  `GstEngine.kachaBillNumber` (`KACHA/yy-yy/NNNN`, own sequence, no
+  migration — `kind` is a string column). Kacha forces GST 0, drops
+  inter-state/place-of-supply, posts the khata charge and moves stock like
+  pakka, accepts edits and credit notes, counts in profit & loss, and stays
+  out of the GST summary. UI hides GST fields, badges kacha rows, and
+  prints `KACHA BILL (no GST)` without GSTIN/tax lines.
+- Verified: `assembleDebug` succeeds, 66/66 JVM unit tests (new:
+  `AutoReminderPolicyTest` 3, `BillTypeTest` 3). No new on-device run yet.
+- Still open: F7 cloud sync; the reminder notification itself and the
+  WhatsApp/SMS hand-off remain uncovered by automated tests.
+
 ## Critical — data loss or wrong money
 
 | # | Finding | Where | Status |

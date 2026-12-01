@@ -12,6 +12,31 @@ This release adds the features that were still open in the 2026-11-27 code
 audit, except cloud sync. Details and code locations for every item are in
 [AUDIT_FINDINGS.md](AUDIT_FINDINGS.md).
 
+## Unreleased changes since 1.0.1 (2026-12-01, not yet versioned)
+
+### Scheduled auto-reminders (Play-safe: no new permission)
+- The 9am alert now covers bills due within a lead time (due-only, 1, 3 or
+  7 days ahead, in Settings → Payment due alerts) and shows each account's
+  due date in the notification.
+- Tapping the notification opens Reminders directly, with a one-tap "Auto"
+  button that queues everyone due at once.
+- The reminder message template is now saved and reused.
+- Nothing is ever sent automatically: WhatsApp/SMS still open one chat at a
+  time, so each message needs its tap.
+
+### Kacha/pakka bills
+- New bill type picker: pakka GST invoice (`INV/yy-yy/NNNN`) or kacha
+  no-GST bill (`KACHA/yy-yy/NNNN`, own sequence). Kacha hides GST/HSN and
+  place-of-supply, prints without GSTIN or tax lines, posts to the khata
+  and moves stock like pakka, and stays out of the GST summary.
+- Credit notes can be raised against pakka or kacha bills.
+- Profit & loss counts kacha sales (tax 0).
+
+Verification so far: `./gradlew testDebugUnitTest` 66/66 (new:
+`AutoReminderPolicyTest`, `BillTypeTest`) and `./gradlew assembleDebug`
+succeeds. No new on-device run yet and no database migration (kacha reuses
+the `kind` column).
+
 ## What's new
 
 ### Invoices

@@ -29,6 +29,7 @@ data class InvoiceItem(
 
 enum class InvoiceKind {
     INVOICE,
+    KACHA_BILL,
     CREDIT_NOTE;
 
     companion object {

@@ -71,6 +71,22 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setDueAlerts(enabled) }
     }
 
+    val reminderLeadDays: StateFlow<Int> =
+        settings.observeReminderLeadDays()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, 3)
+
+    fun setReminderLeadDays(days: Int) {
+        viewModelScope.launch { settings.setReminderLeadDays(days) }
+    }
+
+    val reminderTemplate: StateFlow<String?> =
+        settings.observeReminderTemplate()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun setReminderTemplate(template: String?) {
+        viewModelScope.launch { settings.setReminderTemplate(template) }
+    }
+
     private val _prefs = MutableStateFlow(BusinessPrefs())
     val prefs: StateFlow<BusinessPrefs> = _prefs
 

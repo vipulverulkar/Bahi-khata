@@ -130,10 +130,18 @@ fun InvoiceEditorScreen(
         savedId?.let { onSaved(it) }
     }
 
-    val preview = remember(items.toList(), interState) {
+    val sourceKind = source?.kind
+    var isKachaNew by remember { mutableStateOf(false) }
+    // New bills choose pakka/kacha; edits and credit notes follow the source.
+    val isKacha: Boolean = when (mode) {
+        EditorMode.NEW -> isKachaNew
+        else -> sourceKind == com.bahikhata.app.domain.model.InvoiceKind.KACHA_BILL
+    }
+    val preview = remember(items.toList(), interState, isKacha) {
         val parsed = items.mapNotNull { it.toDomain() }
+            .map { if (isKacha) it.copy(gstRateBps = 0) else it }
         if (parsed.isEmpty()) null
-        else runCatching { GstEngine.compute(parsed, interState) }.getOrNull()
+        else runCatching { GstEngine.compute(parsed, interState && !isKacha) }.getOrNull()
     }
     val locked = mode != EditorMode.NEW
     val isCredit = mode == EditorMode.CREDIT_NOTE
@@ -156,6 +164,31 @@ fun InvoiceEditorScreen(
             Text(
                 stringResource(R.string.credit_note_help),
                 style = MaterialTheme.typography.bodySmall
+            )
+        }
+        if (mode == EditorMode.NEW) {
+            val pakkaLabel = stringResource(R.string.bill_type_pakka)
+            val kachaLabel = stringResource(R.string.bill_type_kacha)
+            DropDownField(
+                value = if (isKacha) kachaLabel else pakkaLabel,
+                label = stringResource(R.string.bill_type),
+                options = listOf(false, true),
+                optionLabel = { kacha -> if (kacha) kachaLabel else pakkaLabel },
+                onSelect = { isKachaNew = it },
+                modifier = Modifier.fillMaxWidth().testTag("bill_type")
+            )
+            if (isKacha) {
+                Text(
+                    stringResource(R.string.kacha_help),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else if (isKacha) {
+            Text(
+                stringResource(R.string.bill_type_kacha),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
             )
         }
         val walkInLabel = stringResource(R.string.walk_in)
@@ -189,7 +222,7 @@ fun InvoiceEditorScreen(
                 )
             }
         }
-        if (!isCredit) {
+        if (!isCredit && !isKacha) {
             OutlinedTextField(
                 value = placeOfSupply,
                 onValueChange = { placeOfSupply = it },
@@ -215,6 +248,7 @@ fun InvoiceEditorScreen(
                 ItemEditor(
                     draft = draft,
                     stockOptions = stockOptions,
+                    hideGst = isKacha,
                     onChange = { items[index] = it },
                     onRemove = { if (items.size > 1) items.removeAt(index) }
                 )
@@ -263,12 +297,15 @@ fun InvoiceEditorScreen(
             enabled = !saving && (!locked || source != null),
             onClick = {
                 val parsed = items.mapNotNull { it.toDomain() }
+                    .map { if (isKacha) it.copy(gstRateBps = 0) else it }
                 viewModel.save(
                     account?.id, issueDate,
                     if (hasDueDate) dueDate else null,
                     placeOfSupply, interState, notes,
                     if (parsed.size != items.size) emptyList() else parsed,
-                    invalidMessage
+                    invalidMessage,
+                    if (isKacha) com.bahikhata.app.domain.model.InvoiceKind.KACHA_BILL
+                    else com.bahikhata.app.domain.model.InvoiceKind.INVOICE
                 )
             },
             modifier = Modifier.fillMaxWidth().testTag("invoice_save")
@@ -286,6 +323,7 @@ fun InvoiceEditorScreen(
 private fun ItemEditor(
     draft: ItemDraft,
     stockOptions: List<StockItem>,
+    hideGst: Boolean = false,
     onChange: (ItemDraft) -> Unit,
     onRemove: () -> Unit
 ) {
@@ -362,24 +400,26 @@ private fun ItemEditor(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = draft.hsn,
-                    onValueChange = { onChange(draft.copy(hsn = it)) },
-                    label = { Text(stringResource(R.string.hsn)) },
-                    modifier = Modifier.weight(1f)
-                )
-                DropDownField(
-                    value = GstEngine.slabLabel(draft.gstBps),
-                    label = stringResource(R.string.gst_rate),
-                    options = GstEngine.STANDARD_SLABS_BPS,
-                    optionLabel = GstEngine::slabLabel,
-                    onSelect = { onChange(draft.copy(gstBps = it)) },
-                    modifier = Modifier.weight(1f)
-                )
+            if (!hideGst) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = draft.hsn,
+                        onValueChange = { onChange(draft.copy(hsn = it)) },
+                        label = { Text(stringResource(R.string.hsn)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    DropDownField(
+                        value = GstEngine.slabLabel(draft.gstBps),
+                        label = stringResource(R.string.gst_rate),
+                        options = GstEngine.STANDARD_SLABS_BPS,
+                        optionLabel = GstEngine::slabLabel,
+                        onSelect = { onChange(draft.copy(gstBps = it)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }

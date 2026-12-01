@@ -81,7 +81,8 @@ private val preAuthRoutes = setOf(
 
 @Composable
 fun BahiKhataNavGraph(
-    navController: NavHostController = rememberNavController()
+    navController: NavHostController = rememberNavController(),
+    openReminders: Boolean = false
 ) {
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -160,6 +161,8 @@ fun BahiKhataNavGraph(
                             navController.navigate(Routes.HOME) {
                                 popUpTo(Routes.SPLASH) { inclusive = true }
                             }
+                            // Daily due alert tap lands straight on Reminders.
+                            if (openReminders) navController.navigate(Routes.REMINDERS)
                         }
                     )
                 }

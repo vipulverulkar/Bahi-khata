@@ -96,6 +96,9 @@ fun InvoicesScreen(
                                             if (invoice.kind == com.bahikhata.app.domain.model.InvoiceKind.CREDIT_NOTE) {
                                                 append(stringResource(R.string.txn_credit_note))
                                                 append(" · ")
+                                            } else if (invoice.kind == com.bahikhata.app.domain.model.InvoiceKind.KACHA_BILL) {
+                                                append(stringResource(R.string.bill_type_kacha))
+                                                append(" · ")
                                             }
                                             append(statusLabel(invoice.status))
                                         },

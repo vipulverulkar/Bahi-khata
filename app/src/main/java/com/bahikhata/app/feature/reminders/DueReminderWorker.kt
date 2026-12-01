@@ -53,13 +53,18 @@ class DueReminderWorker(
 
     override suspend fun doWork(): Result {
         val entry = EntryPointAccessors.fromApplication(applicationContext, DueReminderEntryPoint::class.java)
-        if (!entry.preferences().observeDueAlerts().first()) return Result.success()
-        val due = findDue(entry.database(), DateUtils.endOfDay(System.currentTimeMillis()))
+        val prefs = entry.preferences()
+        if (!prefs.observeDueAlerts().first()) return Result.success()
+        val leadDays = AutoReminderPolicy.coerceLeadDays(prefs.observeReminderLeadDays().first())
+        val horizon = System.currentTimeMillis() + leadDays * AutoReminderPolicy.MILLIS_PER_DAY
+        val due = findDue(entry.database(), DateUtils.endOfDay(horizon))
         if (due.isNotEmpty()) notify(applicationContext, due)
         return Result.success()
     }
 
     companion object {
+        const val EXTRA_OPEN_REMINDERS = "open_reminders"
+        const val ACTION_OPEN_REMINDERS = "com.bahikhata.app.OPEN_REMINDERS"
         private const val WORK_NAME = "due_payment_alerts"
         private const val CHANNEL_ID = "payments_due"
         private const val NOTIFICATION_ID = 4101
@@ -111,13 +116,27 @@ class DueReminderWorker(
                     )
                 )
             }
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_OPEN_REMINDERS
+                putExtra(EXTRA_OPEN_REMINDERS, true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            }
             val open = PendingIntent.getActivity(
-                context, 0,
-                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                context, 0, openIntent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             val title = context.resources.getQuantityString(R.plurals.payments_due_title, due.size, due.size)
-            val lines = due.take(5).map { "${it.name}: ${CurrencyFormatter.format(it.amountMinor)}" }
+            val today = DateUtils.startOfToday()
+            val lines = due.take(5).map {
+                val whenText = when {
+                    it.dueDate < today -> context.getString(
+                        R.string.overdue_since, DateUtils.formatDay(it.dueDate)
+                    )
+                    it.dueDate == today -> context.getString(R.string.due_today)
+                    else -> context.getString(R.string.due_on, DateUtils.formatDay(it.dueDate))
+                }
+                "${it.name}: ${CurrencyFormatter.format(it.amountMinor)} ($whenText)"
+            }
             // Names and amounts stay off the lock screen.
             val public = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
@@ -131,6 +150,7 @@ class DueReminderWorker(
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(public)
                 .setContentIntent(open)
+                .addAction(0, context.getString(R.string.view_reminders), open)
                 .setAutoCancel(true)
                 .build()
             runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }

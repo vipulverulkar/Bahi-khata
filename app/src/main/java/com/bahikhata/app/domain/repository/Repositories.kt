@@ -136,7 +136,9 @@ interface InvoiceRepository {
         placeOfSupply: String?,
         isInterState: Boolean,
         notes: String?,
-        items: List<InvoiceItem>
+        items: List<InvoiceItem>,
+        kind: com.bahikhata.app.domain.model.InvoiceKind =
+            com.bahikhata.app.domain.model.InvoiceKind.INVOICE
     ): Result<Long>
     /**
      * Allowed transitions: ISSUED -> PAID | CANCELLED, PAID -> CANCELLED.
@@ -209,4 +211,8 @@ interface SettingsRepository {
     suspend fun setSecureScreen(enabled: Boolean)
     fun observeDueAlerts(): Flow<Boolean>
     suspend fun setDueAlerts(enabled: Boolean)
+    fun observeReminderLeadDays(): Flow<Int>
+    suspend fun setReminderLeadDays(days: Int)
+    fun observeReminderTemplate(): Flow<String?>
+    suspend fun setReminderTemplate(template: String?)
 }

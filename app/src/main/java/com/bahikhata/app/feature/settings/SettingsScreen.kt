@@ -175,6 +175,7 @@ fun SettingsScreen(
         }
         if (canManage) {
             val dueAlerts by viewModel.dueAlerts.collectAsState()
+            val leadDays by viewModel.reminderLeadDays.collectAsState()
             val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(
                 androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
             ) { }
@@ -188,6 +189,21 @@ fun SettingsScreen(
                     }
                 }
             )
+            if (dueAlerts) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                DropDownField(
+                    value = if (leadDays == 0) ctx.getString(R.string.lead_days_due_only)
+                    else ctx.getString(R.string.lead_days_before, leadDays),
+                    label = stringResource(R.string.reminder_lead_days),
+                    options = com.bahikhata.app.feature.reminders.AutoReminderPolicy.ALLOWED_LEAD_DAYS,
+                    optionLabel = { days ->
+                        if (days == 0) ctx.getString(R.string.lead_days_due_only)
+                        else ctx.getString(R.string.lead_days_before, days)
+                    },
+                    onSelect = viewModel::setReminderLeadDays,
+                    modifier = Modifier.fillMaxWidth().testTag("reminder_lead_days")
+                )
+            }
         }
         if (isPinSet) {
             SettingsRow(

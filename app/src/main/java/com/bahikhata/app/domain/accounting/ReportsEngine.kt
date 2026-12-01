@@ -117,7 +117,7 @@ object ReportsEngine {
         relationshipOf: (Long) -> RelationshipType?
     ): ProfitLoss {
         val live = invoices.filter { it.status != InvoiceStatus.CANCELLED && it.status != InvoiceStatus.DRAFT }
-        val sales = live.filter { it.kind == InvoiceKind.INVOICE }
+        val sales = live.filter { it.kind == InvoiceKind.INVOICE || it.kind == InvoiceKind.KACHA_BILL }
         val credits = live.filter { it.kind == InvoiceKind.CREDIT_NOTE }
         val supplierPaid = effective(transactions)
             .filter { it.type == TransactionType.PAID }
@@ -180,7 +180,11 @@ object ReportsEngine {
     }
 
     fun gstSummary(invoices: List<Invoice>): GstSummary {
-        val live = invoices.filter { it.status != InvoiceStatus.CANCELLED && it.status != InvoiceStatus.DRAFT }
+        // Kacha bills carry no GST and stay out of the GST summary.
+        val live = invoices.filter {
+            it.status != InvoiceStatus.CANCELLED && it.status != InvoiceStatus.DRAFT &&
+                it.kind != InvoiceKind.KACHA_BILL
+        }
         data class Acc(var taxable: Long = 0, var cgst: Long = 0, var sgst: Long = 0, var igst: Long = 0)
         val byRate = sortedMapOf<Int, Acc>()
         for (invoice in live) {

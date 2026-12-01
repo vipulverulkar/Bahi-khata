@@ -107,7 +107,9 @@ class InvoiceEditorViewModel @Inject constructor(
         isInterState: Boolean,
         notes: String?,
         items: List<InvoiceItem>,
-        invalidMessage: String
+        invalidMessage: String,
+        kind: com.bahikhata.app.domain.model.InvoiceKind =
+            com.bahikhata.app.domain.model.InvoiceKind.INVOICE
     ) {
         if (_saving.value || _savedId.value != null) return
         if (items.isEmpty()) {
@@ -139,7 +141,8 @@ class InvoiceEditorViewModel @Inject constructor(
                         placeOfSupply = placeOfSupply?.ifBlank { null },
                         isInterState = isInterState,
                         notes = notes?.ifBlank { null },
-                        items = items
+                        items = items,
+                        kind = kind
                     )
                 }
             }

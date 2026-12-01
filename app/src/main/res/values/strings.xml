@@ -136,6 +136,11 @@
     <string name="privacy_body">Bahi Khata works fully offline. Your accounts, transactions, and backups stay on your device and are never uploaded by this app. Backups are encrypted with a password you choose, so you can save a copy (for example to Google Drive) and restore it on another phone. Uninstalling the app deletes its data, but not backup copies you saved outside it.</string>
     <string name="invoices">Invoices</string>
     <string name="new_invoice">New Invoice</string>
+    <string name="bill_type">Bill type</string>
+    <string name="bill_type_pakka">Pakka (GST invoice)</string>
+    <string name="bill_type_kacha">Kacha (no GST)</string>
+    <string name="kacha_help">Kacha bills add to the khata and move stock, but carry no GST and stay out of the GST report.</string>
+    <string name="no_gst">No GST</string>
     <string name="invoice_number">Invoice No.</string>
     <string name="bill_to">Bill to</string>
     <string name="walk_in">Walk-in (no customer)</string>
@@ -317,6 +322,14 @@
     </plurals>
     <string name="channel_payments_due">Payments due</string>
     <string name="due_alerts">Payment due alerts</string>
+    <string name="view_reminders">View reminders</string>
+    <string name="reminder_lead_days">Remind before due date</string>
+    <string name="lead_days_due_only">Due and overdue only</string>
+    <string name="lead_days_before">%1$d days before</string>
+    <string name="reminder_template_label">Reminder message</string>
+    <string name="save_template">Save template</string>
+    <string name="reset">Reset</string>
+    <string name="auto_remind_due">Auto: remind %1$d due</string>
     <string name="report_summary">Summary</string>
     <string name="report_pl">Profit &amp; loss</string>
     <string name="report_ageing">Ageing</string>

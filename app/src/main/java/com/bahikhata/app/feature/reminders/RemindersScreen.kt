@@ -63,11 +63,14 @@ fun RemindersScreen(viewModel: RemindersViewModel = hiltViewModel()) {
     val businessName by viewModel.businessName.collectAsState()
     val selected by viewModel.selected.collectAsState()
     val queue by viewModel.queue.collectAsState()
+    val savedTemplate by viewModel.template.collectAsState()
+    val leadDays by viewModel.leadDays.collectAsState()
     val context = LocalContext.current
-    var template by remember { mutableStateOf<String?>(null) }
+    var templateText by remember(savedTemplate) { mutableStateOf(savedTemplate) }
+    val effectiveTemplate = templateText ?: context.getString(R.string.reminder_template)
 
     fun send(item: OutstandingAccount, channel: String) {
-        val message = buildMessage(context, template, item, businessName)
+        val message = buildMessage(context, effectiveTemplate, item, businessName)
         runCatching {
             when (channel) {
                 "WHATSAPP" -> ShareHelper.openWhatsApp(context, item.account.phone, message)
@@ -87,12 +90,33 @@ fun RemindersScreen(viewModel: RemindersViewModel = hiltViewModel()) {
             fontWeight = FontWeight.Bold
         )
         OutlinedTextField(
-            value = template ?: stringResource(R.string.reminder_template),
-            onValueChange = { template = it },
-            label = { Text(stringResource(R.string.reminders)) },
+            value = effectiveTemplate,
+            onValueChange = { templateText = it },
+            label = { Text(stringResource(R.string.reminder_template_label)) },
             modifier = Modifier.fillMaxWidth(),
             minLines = 3
         )
+        if (templateText != savedTemplate) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { viewModel.saveTemplate(templateText) }) {
+                    Text(stringResource(R.string.save_template))
+                }
+                if (savedTemplate != null) {
+                    OutlinedButton(onClick = { viewModel.saveTemplate(null) }) {
+                        Text(stringResource(R.string.reset))
+                    }
+                }
+            }
+        }
+        val autoCount = remember(outstanding, leadDays) {
+            AutoReminderPolicy.autoQueue(outstanding, leadDays = leadDays).size
+        }
+        if (queue == null && autoCount > 0) {
+            Button(
+                onClick = { viewModel.startAutoBulk(leadDays) },
+                modifier = Modifier.fillMaxWidth().testTag("auto_remind_due")
+            ) { Text(stringResource(R.string.auto_remind_due, autoCount)) }
+        }
 
         // Bulk run: WhatsApp and SMS can only open one chat at a time, so
         // the app steps through the list; coming back shows the next person.

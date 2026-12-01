@@ -8,7 +8,7 @@ API contract before any line of sync transport code is written.
 
 ## 1. Shipped: sync-ready local foundation
 
-### 1.1 Outbox capture (`sync_outbox`, DB v5)
+### 1.1 Outbox capture (`sync_outbox`, DB v5+, unchanged in v6)
 Every local mutation that a future sync must upload enqueues one row in
 the *same Room transaction* as the mutation itself, so the outbox can
 never drift from local state:

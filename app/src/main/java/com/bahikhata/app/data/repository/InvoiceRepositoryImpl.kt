@@ -57,7 +57,9 @@ class InvoiceRepositoryImpl @Inject constructor(
         val originalNumber = entity.originalInvoiceId?.let {
             db.invoiceDao().getInvoiceWithItems(it)?.invoice?.invoiceNumber
         }
-        val credited = if (entity.kind == InvoiceKind.INVOICE.name) activeCredited(entity.id) else 0L
+        val credited = if (entity.kind == InvoiceKind.INVOICE.name ||
+            entity.kind == InvoiceKind.KACHA_BILL.name
+        ) activeCredited(entity.id) else 0L
         return withItems.toInvoice(accountName, originalNumber, credited)
     }
 
@@ -87,11 +89,16 @@ class InvoiceRepositoryImpl @Inject constructor(
         placeOfSupply: String?,
         isInterState: Boolean,
         notes: String?,
-        items: List<InvoiceItem>
+        items: List<InvoiceItem>,
+        kind: InvoiceKind
     ): Result<Long> = runCatchingResult {
         actor.require(Permission.CREATE_INVOICE)
         actor.requireBusiness(businessId)
-        validateItems(businessId, items)
+        require(kind != InvoiceKind.CREDIT_NOTE) { "Use createCreditNote for credit notes" }
+        val isKacha = kind == InvoiceKind.KACHA_BILL
+        // Kacha bills carry no GST: rates are forced to zero upstream and here.
+        val billItems = if (isKacha) items.map { it.copy(gstRateBps = 0) } else items
+        validateItems(businessId, billItems)
         db.businessDao().getById(businessId)
             ?: throw IllegalArgumentException("Business not found")
         if (accountId != null) {
@@ -103,10 +110,11 @@ class InvoiceRepositoryImpl @Inject constructor(
         }
         val prefs = BusinessRepositoryImpl(db).getBusinessPrefs(businessId)
         val fy = GstEngine.financialYear(issueDate, prefs.fyStartMonth)
-        val (lines, totals) = GstEngine.compute(items, isInterState)
+        val (lines, totals) = GstEngine.compute(billItems, isInterState && !isKacha)
         db.withTransaction {
-            val sequence = db.invoiceDao().maxSequence(businessId, fy) + 1
-            val number = GstEngine.invoiceNumber(fy, sequence)
+            val sequence = db.invoiceDao().maxSequence(businessId, fy, kind.name) + 1
+            val number = if (isKacha) GstEngine.kachaBillNumber(fy, sequence)
+            else GstEngine.invoiceNumber(fy, sequence)
             val invoiceUuid = UUID.randomUUID().toString()
             val id = db.invoiceDao().insertInvoice(
                 InvoiceEntity(
@@ -118,24 +126,25 @@ class InvoiceRepositoryImpl @Inject constructor(
                     sequence = sequence,
                     issueDate = issueDate,
                     dueDate = dueDate,
-                    placeOfSupply = placeOfSupply?.takeIf { it.isNotBlank() },
-                    isInterState = isInterState,
+                    placeOfSupply = if (isKacha) null else placeOfSupply?.takeIf { it.isNotBlank() },
+                    isInterState = isInterState && !isKacha,
                     subtotalMinor = totals.subtotalMinor,
                     taxMinor = totals.taxMinor,
                     grandTotalMinor = totals.grandTotalMinor,
                     roundOffMinor = totals.roundOffMinor,
                     notes = notes?.takeIf { it.isNotBlank() },
-                    status = InvoiceStatus.ISSUED.name
+                    status = InvoiceStatus.ISSUED.name,
+                    kind = kind.name
                 )
             )
             db.invoiceDao().insertItems(
-                items.mapIndexed { index, item ->
+                billItems.mapIndexed { index, item ->
                     item.toEntity(id).copy(lineTotalMinor = lines[index].lineTotalMinor)
                 }
             )
             Outbox.enqueue(db, businessId, Outbox.INVOICE, invoiceUuid, Outbox.CREATE)
             audit(businessId, accountId, "CREATE_INVOICE", null, "invoice=$number;amountMinor=${totals.grandTotalMinor}")
-            // Post the sale to the customer's khata so the invoice amount
+            // Post the sale to the customer's khata so the bill amount
             // shows up as owed. ADJUSTMENT raises a receivable (and lowers
             // a payable), and is not counted as cash in reports.
             if (accountId != null && totals.grandTotalMinor > 0) {
@@ -150,13 +159,13 @@ class InvoiceRepositoryImpl @Inject constructor(
                         paymentMode = PaymentMode.OTHER.name,
                         transactionDate = issueDate,
                         referenceNumber = number,
-                        description = "Invoice $number",
+                        description = if (isKacha) "Kacha bill $number" else "Invoice $number",
                         idempotencyKey = InvoiceLink.chargeKey(invoiceUuid)
                     )
                 )
             }
             // Sold stock leaves the shelf.
-            moveStock(stockQuantities(items), sign = -1, reason = "Invoice $number")
+            moveStock(stockQuantities(billItems), sign = -1, reason = if (isKacha) "Kacha bill $number" else "Invoice $number")
             id
         }
     }
@@ -175,7 +184,12 @@ class InvoiceRepositoryImpl @Inject constructor(
             ?: throw IllegalArgumentException("Invoice not found")
         val invoice = existing.invoice
         actor.requireBusiness(invoice.businessId)
-        require(invoice.kind == InvoiceKind.INVOICE.name) { "Credit notes cannot be edited" }
+        require(
+            invoice.kind == InvoiceKind.INVOICE.name ||
+                invoice.kind == InvoiceKind.KACHA_BILL.name
+        ) { "Credit notes cannot be edited" }
+        val isKacha = invoice.kind == InvoiceKind.KACHA_BILL.name
+        val billItems = if (isKacha) items.map { it.copy(gstRateBps = 0) } else items
         val status = InvoiceStatus.fromName(invoice.status)
         require(status == InvoiceStatus.ISSUED || status == InvoiceStatus.DRAFT) {
             "Only unpaid invoices can be edited"
@@ -183,12 +197,12 @@ class InvoiceRepositoryImpl @Inject constructor(
         require(activeCreditNotes(invoiceId).isEmpty()) {
             "This invoice has credit notes; cancel them before editing"
         }
-        validateItems(invoice.businessId, items)
+        validateItems(invoice.businessId, billItems)
         val prefs = BusinessRepositoryImpl(db).getBusinessPrefs(invoice.businessId)
         require(GstEngine.financialYear(issueDate, prefs.fyStartMonth) == invoice.financialYear) {
             "Issue date must stay in financial year ${invoice.financialYear}"
         }
-        val (lines, totals) = GstEngine.compute(items, isInterState)
+        val (lines, totals) = GstEngine.compute(billItems, isInterState && !isKacha)
         db.withTransaction {
             val charge = db.transactionDao().findByIdempotencyKey(InvoiceLink.chargeKey(invoice.uuid))
                 ?.takeIf { !it.isReversed }
@@ -202,7 +216,7 @@ class InvoiceRepositoryImpl @Inject constructor(
             // Stock follows the change in quantity per item: returns first, so
             // swapping one item for another never fails on a stale count.
             val before = stockQuantities(existing.items.map { it.toDomain() })
-            val after = stockQuantities(items)
+            val after = stockQuantities(billItems)
             val deltas = (before.keys + after.keys).associateWith { id ->
                 (before[id] ?: 0L) - (after[id] ?: 0L)
             }.filterValues { it != 0L }
@@ -214,7 +228,7 @@ class InvoiceRepositoryImpl @Inject constructor(
             }
             db.invoiceDao().deleteItems(invoiceId)
             db.invoiceDao().insertItems(
-                items.mapIndexed { index, item ->
+                billItems.mapIndexed { index, item ->
                     item.toEntity(invoiceId).copy(lineTotalMinor = lines[index].lineTotalMinor)
                 }
             )
@@ -222,8 +236,8 @@ class InvoiceRepositoryImpl @Inject constructor(
                 invoice.copy(
                     issueDate = issueDate,
                     dueDate = dueDate,
-                    placeOfSupply = placeOfSupply?.takeIf { it.isNotBlank() },
-                    isInterState = isInterState,
+                    placeOfSupply = if (isKacha) null else placeOfSupply?.takeIf { it.isNotBlank() },
+                    isInterState = isInterState && !isKacha,
                     subtotalMinor = totals.subtotalMinor,
                     taxMinor = totals.taxMinor,
                     grandTotalMinor = totals.grandTotalMinor,
@@ -251,7 +265,10 @@ class InvoiceRepositoryImpl @Inject constructor(
         val original = db.invoiceDao().getInvoiceWithItems(originalInvoiceId)?.invoice
             ?: throw IllegalArgumentException("Invoice not found")
         actor.requireBusiness(original.businessId)
-        require(original.kind == InvoiceKind.INVOICE.name) {
+        require(
+            original.kind == InvoiceKind.INVOICE.name ||
+                original.kind == InvoiceKind.KACHA_BILL.name
+        ) {
             "A credit note can only be raised against an invoice"
         }
         val status = InvoiceStatus.fromName(original.status)

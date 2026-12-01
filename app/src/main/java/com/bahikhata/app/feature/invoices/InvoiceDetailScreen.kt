@@ -71,6 +71,7 @@ fun InvoiceDetailScreen(
     }
     val invoice = state.invoice ?: return
     val isCreditNote = invoice.kind == InvoiceKind.CREDIT_NOTE
+    val isKacha = invoice.kind == InvoiceKind.KACHA_BILL
     if (confirmCancel) {
         AlertDialog(
             onDismissRequest = { confirmCancel = false },
@@ -100,6 +101,18 @@ fun InvoiceDetailScreen(
                 stringResource(R.string.txn_credit_note),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
+            )
+        }
+        if (isKacha) {
+            Text(
+                stringResource(R.string.bill_type_kacha),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                stringResource(R.string.kacha_help),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Text(
@@ -141,7 +154,8 @@ fun InvoiceDetailScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            "GST ${GstEngine.slabLabel(item.gstRateBps)}",
+                            if (isKacha) stringResource(R.string.no_gst)
+                            else "GST ${GstEngine.slabLabel(item.gstRateBps)}",
                             style = MaterialTheme.typography.bodySmall
                         )
                         AmountText(

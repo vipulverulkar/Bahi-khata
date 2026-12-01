@@ -13,9 +13,11 @@ import com.bahikhata.app.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class OutstandingAccount(
@@ -57,6 +59,27 @@ class RemindersViewModel @Inject constructor(
 
     private val _queue = MutableStateFlow<BulkQueue?>(null)
     val queue: StateFlow<BulkQueue?> = _queue
+
+    val template: StateFlow<String?> = settings.observeReminderTemplate()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val leadDays: StateFlow<Int> = settings.observeReminderLeadDays()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 3)
+
+    fun saveTemplate(template: String?) {
+        viewModelScope.launch { settings.setReminderTemplate(template) }
+    }
+
+    /** Due-driven subset for one-tap auto runs (overdue + due + upcoming). */
+    fun autoDue(leadDays: Int = 3): List<OutstandingAccount> =
+        AutoReminderPolicy.autoQueue(_outstanding.value, DateUtils.startOfToday(), leadDays)
+
+    /** Selects the auto queue and starts stepping through it. */
+    fun startAutoBulk(leadDays: Int = 3) {
+        val order = autoDue(leadDays).map { it.account.id }
+        _selected.value = order.toSet()
+        if (order.isNotEmpty()) _queue.value = BulkQueue(order, order.size)
+    }
 
     init {
         refresh()
