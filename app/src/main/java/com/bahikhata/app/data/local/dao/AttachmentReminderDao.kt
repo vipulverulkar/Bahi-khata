@@ -40,4 +40,14 @@ interface ReminderDao {
 
     @Query("SELECT * FROM reminders WHERE accountId = :accountId ORDER BY createdAt DESC")
     suspend fun listByAccount(accountId: Long): List<ReminderEntity>
+
+    /** Last reminder time per account of a business. */
+    @Query(
+        "SELECT r.accountId AS accountId, MAX(r.createdAt) AS lastAt, COUNT(*) AS count " +
+            "FROM reminders r JOIN accounts a ON a.id = r.accountId " +
+            "WHERE a.businessId = :businessId GROUP BY r.accountId"
+    )
+    fun observeLastByBusiness(businessId: Long): Flow<List<LastReminderRow>>
 }
+
+data class LastReminderRow(val accountId: Long, val lastAt: Long, val count: Int)

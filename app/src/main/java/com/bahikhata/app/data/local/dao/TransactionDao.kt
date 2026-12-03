@@ -62,4 +62,40 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET reversesTransactionId = :originalId, version = version + 1 WHERE id = :id")
     suspend fun updateReversalRef(id: Long, originalId: Long)
+
+    /**
+     * Entries list: newest first, filtered, with the account name. [query]
+     * must be LIKE-escaped; '' matches everything. [amountMinor] < 0 is ignored.
+     */
+    @Query(
+        "SELECT t.*, a.name AS accountName FROM transactions t " +
+            "JOIN accounts a ON a.id = t.accountId " +
+            "WHERE t.businessId = :businessId " +
+            "AND (:type IS NULL OR t.transactionType = :type) " +
+            "AND (:mode IS NULL OR t.paymentMode = :mode) " +
+            "AND t.transactionDate BETWEEN :from AND :to " +
+            "AND (:query = '' " +
+            "  OR a.name LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "  OR a.phone LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "  OR t.description LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "  OR t.referenceNumber LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "  OR t.notes LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "  OR t.amountMinor = :amountMinor) " +
+            "ORDER BY t.transactionDate DESC, t.createdAt DESC, t.id DESC LIMIT :limit"
+    )
+    fun observeEntries(
+        businessId: Long,
+        query: String,
+        amountMinor: Long,
+        type: String?,
+        mode: String?,
+        from: Long,
+        to: Long,
+        limit: Int
+    ): Flow<List<EntryRow>>
 }
+
+data class EntryRow(
+    @androidx.room.Embedded val tx: TransactionEntity,
+    val accountName: String
+)

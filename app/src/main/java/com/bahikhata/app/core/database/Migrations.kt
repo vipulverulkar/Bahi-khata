@@ -185,3 +185,19 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         )
     }
 }
+
+/**
+ * v5 -> v6: who recorded each entry, audit actor, invoice <-> stock link,
+ * credit notes, and account due dates. Additive columns only.
+ */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `transactions` ADD COLUMN `createdByStaffId` INTEGER")
+        db.execSQL("ALTER TABLE `transactions` ADD COLUMN `createdBy` TEXT")
+        db.execSQL("ALTER TABLE `audit_log` ADD COLUMN `actor` TEXT")
+        db.execSQL("ALTER TABLE `invoices` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'INVOICE'")
+        db.execSQL("ALTER TABLE `invoices` ADD COLUMN `originalInvoiceId` INTEGER")
+        db.execSQL("ALTER TABLE `invoice_items` ADD COLUMN `stockItemId` INTEGER")
+        db.execSQL("ALTER TABLE `accounts` ADD COLUMN `dueDate` INTEGER")
+    }
+}

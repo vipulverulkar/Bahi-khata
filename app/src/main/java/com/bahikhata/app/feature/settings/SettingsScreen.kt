@@ -44,6 +44,7 @@ fun SettingsScreen(
     onOpenStaff: () -> Unit = {},
     onChangePin: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenAuditLog: () -> Unit = {},
     onLockNow: () -> Unit
 ) {
     val language by viewModel.language.collectAsState()
@@ -172,6 +173,38 @@ fun SettingsScreen(
                 onChecked = viewModel::setSecureScreen
             )
         }
+        if (canManage) {
+            val dueAlerts by viewModel.dueAlerts.collectAsState()
+            val leadDays by viewModel.reminderLeadDays.collectAsState()
+            val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+            ) { }
+            SwitchRow(
+                title = stringResource(R.string.due_alerts),
+                checked = dueAlerts,
+                onChecked = { on ->
+                    viewModel.setDueAlerts(on)
+                    if (on && android.os.Build.VERSION.SDK_INT >= 33) {
+                        notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            )
+            if (dueAlerts) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                DropDownField(
+                    value = if (leadDays == 0) ctx.getString(R.string.lead_days_due_only)
+                    else ctx.getString(R.string.lead_days_before, leadDays),
+                    label = stringResource(R.string.reminder_lead_days),
+                    options = com.bahikhata.app.feature.reminders.AutoReminderPolicy.ALLOWED_LEAD_DAYS,
+                    optionLabel = { days ->
+                        if (days == 0) ctx.getString(R.string.lead_days_due_only)
+                        else ctx.getString(R.string.lead_days_before, days)
+                    },
+                    onSelect = viewModel::setReminderLeadDays,
+                    modifier = Modifier.fillMaxWidth().testTag("reminder_lead_days")
+                )
+            }
+        }
         if (isPinSet) {
             SettingsRow(
                 title = stringResource(R.string.lock_now),
@@ -205,6 +238,11 @@ fun SettingsScreen(
                 title = stringResource(R.string.backup),
                 value = "",
                 onClick = onOpenBackup
+            )
+            SettingsRow(
+                title = stringResource(R.string.activity_log),
+                value = "",
+                onClick = onOpenAuditLog
             )
         }
         SettingsRow(

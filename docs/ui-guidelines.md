@@ -10,6 +10,13 @@
 - Every list screen has loading / empty / error states (`Components.kt`).
 - Bottom navigation: Home, Accounts, Entries, Reports, Settings + FAB
   (record transaction). Ledger is a detail destination under Accounts.
+  Invoices, Inventory, Staff and Activity log hang off Dashboard/Settings.
+- New bills pick pakka vs kacha with a segmented bill-type control
+  (testTag `bill_type`); GST/HSN/place-of-supply fields hide for kacha,
+  and kacha rows carry a badge instead of raw enum text.
+- The Reminders screen offers one-tap auto queueing (testTag
+  `auto_remind_due`) plus manual select/step-through; the daily
+  notification deep-links straight into it.
 - Bilingual EN/HI via resources only (`values/strings.xml`,
   `values-hi/strings.xml`); Devanagari-capable system fonts; live switch via
   `LocaleHelper` without losing navigation state.

@@ -24,6 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -48,20 +50,17 @@ import com.bahikhata.app.core.util.DateUtils
 import com.bahikhata.app.domain.model.PaymentMode
 import com.bahikhata.app.domain.model.ReportBucket
 import com.bahikhata.app.domain.model.TransactionType
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.horizontalScroll
 
 @Composable
-fun ReportsScreen(viewModel: ReportsViewModel = hiltViewModel()) {
-    val state by viewModel.state.collectAsState()
-    val from by viewModel.from.collectAsState()
-    val to by viewModel.to.collectAsState()
-    val accountId by viewModel.accountId.collectAsState()
-    val type by viewModel.type.collectAsState()
-    val paymentMode by viewModel.paymentMode.collectAsState()
-    val accountOptions by viewModel.accountOptions.collectAsState()
-
-    if (state.isLoading) {
-        LoadingState()
-        return
+fun ReportsScreen(
+    viewModel: ReportsViewModel = hiltViewModel(),
+    /** Created on first use of a non-summary tab when not supplied. */
+    advanced: AdvancedReportsViewModel? = null
+) {
+    var selected by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableStateOf(ReportKind.SUMMARY)
     }
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp)
@@ -74,6 +73,54 @@ fun ReportsScreen(viewModel: ReportsViewModel = hiltViewModel()) {
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ReportKind.values().forEach { k ->
+                androidx.compose.material3.FilterChip(
+                    selected = k == selected,
+                    onClick = { selected = k },
+                    label = { Text(stringResource(k.titleRes())) },
+                    modifier = Modifier.testTag("report_kind_${k.name}")
+                )
+            }
+        }
+        if (selected == ReportKind.SUMMARY) {
+            SummaryReport(viewModel)
+        } else {
+            val vm = advanced ?: hiltViewModel<AdvancedReportsViewModel>()
+            LaunchedEffect(selected) { vm.setKind(selected) }
+            AdvancedReport(vm)
+        }
+    }
+}
+
+private fun ReportKind.titleRes(): Int = when (this) {
+    ReportKind.SUMMARY -> R.string.report_summary
+    ReportKind.PROFIT_LOSS -> R.string.report_pl
+    ReportKind.AGEING -> R.string.report_ageing
+    ReportKind.GST -> R.string.report_gst
+    ReportKind.DAY_BOOK -> R.string.report_day_book
+    ReportKind.CASH_BOOK -> R.string.report_cash_book
+    ReportKind.STOCK -> R.string.report_stock
+}
+
+@Composable
+private fun SummaryReport(viewModel: ReportsViewModel) {
+    val state by viewModel.state.collectAsState()
+    val from by viewModel.from.collectAsState()
+    val to by viewModel.to.collectAsState()
+    val accountId by viewModel.accountId.collectAsState()
+    val type by viewModel.type.collectAsState()
+    val paymentMode by viewModel.paymentMode.collectAsState()
+    val accountOptions by viewModel.accountOptions.collectAsState()
+
+    if (state.isLoading) {
+        LoadingState()
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -140,6 +187,64 @@ fun ReportsScreen(viewModel: ReportsViewModel = hiltViewModel()) {
             }
         }
         Text("${stringResource(R.string.transaction_count)}: ${state.count}")
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        fun table(): com.bahikhata.app.core.util.ReportTable {
+            fun m(v: Long) = com.bahikhata.app.core.util.CurrencyFormatter.format(v, state.currencyCode)
+            fun d(v: Long) = DateUtils.formatDay(v, pattern = state.datePattern)
+            val names = accountOptions.associate { it.id to it.name }
+            return com.bahikhata.app.core.util.ReportTable(
+                title = context.getString(R.string.report_summary),
+                subtitle = "${d(from)} – ${d(to)}",
+                summary = listOf(
+                    context.getString(R.string.money_received) to m(state.totalReceived.paise),
+                    context.getString(R.string.money_paid) to m(state.totalPaid.paise),
+                    context.getString(R.string.net_balance) to m(state.net.paise),
+                    context.getString(R.string.transaction_count) to state.count.toString()
+                ),
+                headers = listOf(
+                    context.getString(R.string.account_name), context.getString(R.string.date),
+                    context.getString(R.string.entry_type), context.getString(R.string.payment_mode),
+                    context.getString(R.string.amount)
+                ),
+                rows = state.transactions.map { tx ->
+                    listOf(
+                        (names[tx.accountId] ?: "") + (tx.description?.let { " · $it" } ?: ""),
+                        d(tx.transactionDate),
+                        context.getString(tx.type.labelRes()),
+                        context.getString(tx.paymentMode.labelRes()),
+                        m(tx.amount.paise)
+                    )
+                }
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    scope.launch {
+                        val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.bahikhata.app.core.util.ReportExport.pdf(context, "", table())
+                        }
+                        runCatching { com.bahikhata.app.core.util.ShareHelper.shareFile(context, file, "application/pdf") }
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text(stringResource(R.string.export_pdf)) }
+            androidx.compose.material3.OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.bahikhata.app.core.util.ReportExport.csv(context, table())
+                        }
+                        runCatching { com.bahikhata.app.core.util.ShareHelper.shareFile(context, file, "text/csv") }
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text(stringResource(R.string.export_excel)) }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)

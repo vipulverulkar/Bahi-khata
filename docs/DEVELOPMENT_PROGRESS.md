@@ -1,12 +1,12 @@
 # DEVELOPMENT_PROGRESS.md
 
 Single-module build tracker for the Bahi Khata Android project.
-Spec: `Bahi_Khata_Android_Development_Blueprint.md`. Brief: `Prompt.md`.
+Spec: `../Bahi_Khata_Android_Development_Blueprint.md`. Brief: `Prompt.md`.
 
 ## Phase status (blueprint §16)
 
-- [x] Phase 1 — Foundation: Gradle 8.7 + Version Catalog, AGP 8.7.3, Kotlin 2.0.21,
-      Compose Material 3, Hilt 2.51.1, Navigation, Room 2.6.1, DataStore, theme,
+- [x] Phase 1 — Foundation: Version Catalog, AGP 9.5.3, Kotlin 2.4.21,
+      Compose Material 3, Hilt 2.60.1, Navigation, Room 2.8.5, DataStore, theme,
       NavGraph (5 bottom destinations + FAB), EN/HI strings. Starter app compiles.
 - [x] Phase 2 — Database: 12 Room entities, 9 DAOs, `BahiKhataDatabase` v1,
       repository impls with atomic `withTransaction` financial writes.
@@ -73,7 +73,7 @@ Spec: `Bahi_Khata_Android_Development_Blueprint.md`. Brief: `Prompt.md`.
       every account/transaction/invoice/stock/business/staff mutation
       enqueues an outbox event atomically with the write; PINs and settings
       deliberately excluded. Backup screen shows pending-upload count +
-      last backup. Design doc `docs/cloud-sync-design.md` (API contract,
+      last backup. Design doc `cloud-sync-design.md` (API contract,
       drain worker plan, conflict rules, security, test strategy).
       Tests: migration chains to v5, outbox assertions in the repository
       suites.
@@ -104,13 +104,49 @@ Spec: `Bahi_Khata_Android_Development_Blueprint.md`. Brief: `Prompt.md`.
       regression test, accounts, add-transaction, ledger, dashboard, reports,
       reminders, settings incl. language round-trip and auto-backup toggle),
       release config (`applicationId com.bahikhata.app`, version 1.0.0/1,
-      minSdk 26, targetSdk 36), README + `docs/release-guide.md`.
+      minSdk 26, targetSdk 36), README + `release-guide.md`.
       targetSdk bumped 34 → 36 with mandatory edge-to-edge
       (`enableEdgeToEdge` before `super.onCreate`, theme-aware status/nav
       icon contrast); verified on a physical API-36 device (60/60 green,
       clean launch, activity focused).
       UI tests construct ViewModels directly (no Hilt test harness) and clean
       up via ViewModelStore so no collector outlives its test.
+
+## Unreleased — scheduled auto-reminders (2026-12-01, Play-safe)
+
+- No new permission and nothing is ever sent automatically: the daily worker
+  only notifies, and the user still taps send per message.
+- `reminder_lead_days` (0/1/3/7, default 3) widens the 9am alert to bills due
+  soon, not just due/overdue; `reminder_template` persists the message.
+  Pure scheduling rule lives in `AutoReminderPolicy.autoQueue`
+  (overdue + due-today + due-within-lead, overdue first).
+- Notification lines now show each account's due date and carry a
+  "View reminders" action that deep-links straight to the Reminders screen
+  (`EXTRA_OPEN_REMINDERS` → `BahiKhataNavGraph(openReminders)`).
+- Reminders screen gains a one-tap "Auto: remind N due" bulk start
+  (`startAutoBulk`) plus a saved-template editor with save/reset.
+- Settings gains a lead-time dropdown under the due-alerts switch.
+- Tests: `AutoReminderPolicyTest` (3: queue order/filtering, lead-0,
+  clamping). Verified: `testDebugUnitTest` 66/66, `assembleDebug` succeeds.
+
+## Unreleased — kacha/pakka bills (2026-12-01)
+
+- New `InvoiceKind.KACHA_BILL`: informal no-GST bills beside pakka GST
+  `INVOICE` invoices. Kacha forces `gstRateBps` 0, no inter-state and no
+  place of supply; keeps its own `KACHA/yy-yy/NNNN` sequence per
+  business + financial year (`GstEngine.kachaBillNumber`). No DB migration:
+  `kind` is a plain string column and `maxSequence` already filters by kind.
+- Kacha posts an ADJUSTMENT charge to the khata and moves stock exactly
+  like pakka; edits move only the difference; credit notes can be raised
+  against pakka or kacha and are capped at what is left.
+- Reports: profit & loss counts kacha sales (tax 0); the GST summary
+  excludes kacha entirely.
+- UI: bill-type picker on new bills, GST/HSN/place-of-supply hidden for
+  kacha, kacha badges on list + detail, "No GST" line labels, PDF header
+  `KACHA BILL (no GST)` without GSTIN or tax lines. EN/HI strings added.
+- Tests: `BillTypeTest` (3: numbering, zero-tax totals, P&L-includes /
+  GST-excludes). Verified: `testDebugUnitTest` 66/66, `assembleDebug`
+  succeeds.
 
 ## Files created
 
@@ -130,8 +166,10 @@ Spec: `Bahi_Khata_Android_Development_Blueprint.md`. Brief: `Prompt.md`.
   accounts (+ add/edit), transactions (+ entries), ledger, payments (UPI),
   reminders, reports, backup (+ manager + worker), settings.
 - Tests: `MoneyTest` (9), `AccountingEngineTest` (12), `GstEngineTest` (9),
-  `UpiHelperTest` (2).
-- Docs: `docs/{architecture,database-schema,accounting-rules,ui-guidelines,release-guide,cloud-sync-design}.md`.
+  `UpiHelperTest` (2), `AutoReminderPolicyTest` (3), `BillTypeTest` (3).
+- Docs: `{architecture,database-schema,accounting-rules,ui-guidelines,release-guide,cloud-sync-design}.md`
+  plus `README.md`, `APP_CAPABILITIES.md`, `AUDIT_FINDINGS.md`,
+  `RELEASE_NOTES_1.0.1.md` (all under `docs/` since the 2026-12-01 move).
 
 ## Database changes
 
@@ -143,15 +181,20 @@ Spec: `Bahi_Khata_Android_Development_Blueprint.md`. Brief: `Prompt.md`.
 
 ## Tests
 
-- Unit (41/41): `MoneyTest` (9), `AccountingEngineTest` (12), `GstEngineTest`
-  (9), `UpiHelperTest` (2), `RolesTest` (5: manager/cashier matrix, owner
-  allow-all, role ceilings), `PinHasherTest` (4) — covers the blueprint §15
-  acceptance table plus linked-reversal undo and GST splits/rounding/numbering.
-- On-device (60/60): DB suites (isolation, edit incl. outbox capture,
-  archive, attachments, settings incl. outbox, invoices, stock, staff,
-  backup round-trip, documents, migrations v1→v5 + v2→v5) + 21 Compose UI
-  tests (incl. payment-mode filter, cashier gating, inventory UI) +
-  `BusinessProfileUiTest` (rename + GSTIN persist/validation).
+- Unit (66/66, 2026-12-01): `MoneyTest` (9), `AccountingEngineTest` (12),
+  `GstEngineTest` (9), `UpiHelperTest` (2), `RolesTest` (5: manager/cashier
+  matrix, owner allow-all, role ceilings), `PinHasherTest` (4),
+  `BackupCryptoTest` (5), `ReportsEngineTest` (11), `TotalsAndFiltersTest`
+  (3), `AutoReminderPolicyTest` (3), `BillTypeTest` (3) — covers the
+  blueprint §15 acceptance table plus linked-reversal undo, GST
+  splits/rounding/numbering, auto-reminder queue rules and kacha bills.
+- On-device (74/74, last run 2026-11-28 on SM-M536B): DB suites (isolation,
+  edit incl. outbox capture, archive, attachments, settings incl. outbox,
+  invoices, stock, staff, backup round-trip, documents, migrations
+  v1→v6) + Compose UI tests (incl. payment-mode filter, cashier gating,
+  inventory UI) + `BusinessProfileUiTest` (rename + GSTIN
+  persist/validation). The 2026-12-01 changes were verified on JVM +
+  `assembleDebug` only; no new on-device run yet.
 - Audited vs Prompt.md (all sections): implemented payment-mode report
   filter, PDF/CSV generation tests, backup/restore round-trip test,
   business profile editor (name/address/GSTIN-validated/logo picker),

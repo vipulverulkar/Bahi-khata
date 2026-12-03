@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -289,6 +290,9 @@ class AddTransactionViewModel @Inject constructor(
     }
 }
 
+/** Date presets for the Entries list. */
+enum class EntryRange { ALL, TODAY, WEEK, MONTH }
+
 @HiltViewModel
 class EntriesViewModel @Inject constructor(
     private val transactions: TransactionRepository,
@@ -296,12 +300,42 @@ class EntriesViewModel @Inject constructor(
     private val settings: SettingsRepository
 ) : ViewModel() {
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val recent: StateFlow<List<LedgerTransaction>> =
-        settings.observeActiveBusinessId().flatMapLatest { businessId ->
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query
+
+    private val _type = MutableStateFlow<TransactionType?>(null)
+    val type: StateFlow<TransactionType?> = _type
+
+    private val _mode = MutableStateFlow<PaymentMode?>(null)
+    val mode: StateFlow<PaymentMode?> = _mode
+
+    private val _range = MutableStateFlow(EntryRange.ALL)
+    val range: StateFlow<EntryRange> = _range
+
+    private val _limit = MutableStateFlow(PAGE)
+    val limit: StateFlow<Int> = _limit
+
+    private val filter = kotlinx.coroutines.flow.combine(
+        _query.debounce(250), _type, _mode, _range
+    ) { q, t, m, r ->
+        val (from, to) = rangeBounds(r)
+        com.bahikhata.app.domain.model.EntryFilter(q, t, m, from, to)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
+    val entries: StateFlow<List<com.bahikhata.app.domain.model.EntryListItem>> =
+        kotlinx.coroutines.flow.combine(settings.observeActiveBusinessId(), filter, _limit) { b, f, l ->
+            Triple(b, f, l)
+        }.flatMapLatest { (businessId, f, l) ->
             if (businessId == null) flowOf(emptyList())
-            else transactions.observeRecent(businessId, 50)
+            else transactions.observeEntries(businessId, f, l)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** True while any filter narrows the list. */
+    val filtered: StateFlow<Boolean> =
+        kotlinx.coroutines.flow.combine(_query, _type, _mode, _range) { q, t, m, r ->
+            q.isNotBlank() || t != null || m != null || r != EntryRange.ALL
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _format = MutableStateFlow(BusinessPrefs())
     val format: StateFlow<BusinessPrefs> = _format
@@ -311,6 +345,39 @@ class EntriesViewModel @Inject constructor(
             settings.observeActiveBusinessId().collect { id ->
                 _format.value = if (id == null) BusinessPrefs()
                 else businesses.getBusinessPrefs(id)
+                _limit.value = PAGE
+            }
+        }
+    }
+
+    fun setQuery(value: String) { _query.value = value; _limit.value = PAGE }
+    fun setType(value: TransactionType?) { _type.value = value; _limit.value = PAGE }
+    fun setMode(value: PaymentMode?) { _mode.value = value; _limit.value = PAGE }
+    fun setRange(value: EntryRange) { _range.value = value; _limit.value = PAGE }
+    fun loadMore() { _limit.value += PAGE }
+
+    fun clearFilters() {
+        _query.value = ""
+        _type.value = null
+        _mode.value = null
+        _range.value = EntryRange.ALL
+        _limit.value = PAGE
+    }
+
+    companion object {
+        const val PAGE = 50
+
+        fun rangeBounds(range: EntryRange, now: Long = System.currentTimeMillis()): Pair<Long, Long> {
+            val end = com.bahikhata.app.core.util.DateUtils.endOfDay(now)
+            val today = com.bahikhata.app.core.util.DateUtils.startOfDay(now)
+            return when (range) {
+                EntryRange.ALL -> 0L to Long.MAX_VALUE
+                EntryRange.TODAY -> today to end
+                EntryRange.WEEK -> com.bahikhata.app.core.util.DateUtils.startOfDay(now - 6L * 86_400_000L) to end
+                EntryRange.MONTH -> java.util.Calendar.getInstance().apply {
+                    timeInMillis = today
+                    set(java.util.Calendar.DAY_OF_MONTH, 1)
+                }.timeInMillis to end
             }
         }
     }

@@ -25,3 +25,8 @@ Rules enforced in code:
    throw `IllegalArgumentException`.
 6. Money travels as `Money(paise)` end to end; parsing happens once at the
    UI boundary (`Money.parseInput`).
+7. Pure scheduling/policy logic lives in testable objects with no Android
+   dependencies (`AutoReminderPolicy`, `GstEngine`, `AccountingEngine`).
+8. Bill kinds (`INVOICE`, `KACHA_BILL`, `CREDIT_NOTE`) are plain strings in
+   the `invoices.kind` column, so a new kind needs no Room migration as
+   long as no columns change.

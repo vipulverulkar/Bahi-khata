@@ -60,5 +60,7 @@ data class AccountEntity(
     val notes: String? = null,
     val isActive: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** When the outstanding balance is due (start of day); null = no due date. */
+    val dueDate: Long? = null
 )

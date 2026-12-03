@@ -36,7 +36,9 @@ data class AuditLogEntity(
     val previousValue: String? = null,
     val newValue: String? = null,
     val reason: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Who did it ([com.bahikhata.app.domain.model.ActorLabel]); null on old rows. */
+    val actor: String? = null
 )
 
 @Entity(tableName = "backup_records")

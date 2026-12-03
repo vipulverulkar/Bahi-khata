@@ -122,6 +122,18 @@ object GstEngine {
         return "INV/${fyShort(financialYear)}/${sequence.toString().padStart(4, '0')}"
     }
 
+    /** "CN/25-26/0001": credit notes keep their own sequence per year. */
+    fun creditNoteNumber(financialYear: String, sequence: Int): String {
+        require(sequence > 0) { "Sequence must be positive" }
+        return "CN/${fyShort(financialYear)}/${sequence.toString().padStart(4, '0')}"
+    }
+
+    /** "KACHA/25-26/0001": informal no-GST bills keep their own sequence. */
+    fun kachaBillNumber(financialYear: String, sequence: Int): String {
+        require(sequence > 0) { "Sequence must be positive" }
+        return "KACHA/${fyShort(financialYear)}/${sequence.toString().padStart(4, '0')}"
+    }
+
     private val GSTIN_PATTERN = Regex("^\\d{2}[A-Z]{5}\\d{4}[A-Z][A-Z\\d]Z[A-Z\\d]$")
 
     /** Structural GSTIN check (format only, not a government lookup). */

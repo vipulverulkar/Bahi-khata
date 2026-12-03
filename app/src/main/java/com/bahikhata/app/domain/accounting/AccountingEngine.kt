@@ -47,6 +47,9 @@ object AccountingEngine {
             if (relationship.isReceivable) balance + amount else balance - amount
         TransactionType.REVERSAL ->
             if (relationship.isReceivable) balance + amount else balance - amount
+        // A credit note is the mirror of an invoice charge (ADJUSTMENT).
+        TransactionType.CREDIT_NOTE ->
+            if (relationship.isReceivable) balance - amount else balance + amount
     }
 
     /**
@@ -203,6 +206,8 @@ object AccountingEngine {
             TransactionType.ADJUSTMENT ->
                 if (relationship.isReceivable) tx.amount to zero else zero to tx.amount
             TransactionType.REVERSAL ->
+                if (relationship.isReceivable) zero to tx.amount else tx.amount to zero
+            TransactionType.CREDIT_NOTE ->
                 if (relationship.isReceivable) zero to tx.amount else tx.amount to zero
         }
     }

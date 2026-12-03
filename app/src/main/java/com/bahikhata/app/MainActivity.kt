@@ -26,7 +26,12 @@ class MainActivity : FragmentActivity() {
     private val settingsViewModel: SettingsViewModel by viewModels()
     private val lockViewModel: com.bahikhata.app.feature.auth.AppLockViewModel by viewModels()
 
+    private var openReminders: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        openReminders = intent?.getBooleanExtra(
+            com.bahikhata.app.feature.reminders.DueReminderWorker.EXTRA_OPEN_REMINDERS, false
+        ) == true
         // Required before super.onCreate so windows draw edge-to-edge on
         // targetSdk 35+ (status/navigation bars become transparent).
         enableEdgeToEdge()
@@ -63,7 +68,7 @@ class MainActivity : FragmentActivity() {
             }
             BahiKhataTheme(darkTheme = darkTheme) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    BahiKhataNavGraph()
+                    BahiKhataNavGraph(openReminders = openReminders)
                 }
             }
         }

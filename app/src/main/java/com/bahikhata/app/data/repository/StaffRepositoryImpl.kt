@@ -6,6 +6,11 @@ import com.bahikhata.app.core.common.runCatchingResult
 import com.bahikhata.app.core.database.BahiKhataDatabase
 import com.bahikhata.app.core.security.PinHasher
 import com.bahikhata.app.data.local.entity.StaffEntity
+import com.bahikhata.app.domain.model.ActorSource
+import com.bahikhata.app.domain.model.Permission
+import com.bahikhata.app.domain.model.assignableRoles
+import com.bahikhata.app.domain.model.require
+import com.bahikhata.app.domain.model.requireBusiness
 import com.bahikhata.app.domain.model.StaffMember
 import com.bahikhata.app.domain.model.StaffRole
 import com.bahikhata.app.domain.repository.StaffRepository
@@ -15,7 +20,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 class StaffRepositoryImpl @Inject constructor(
-    private val db: BahiKhataDatabase
+    private val db: BahiKhataDatabase,
+    private val actor: ActorSource = ActorSource.OWNER
 ) : StaffRepository {
 
     override fun observeStaff(businessId: Long): Flow<List<StaffMember>> =
@@ -34,8 +40,13 @@ class StaffRepositoryImpl @Inject constructor(
         pin: String,
         assignable: Set<StaffRole>
     ): Result<Long> = runCatchingResult {
+        actor.require(Permission.MANAGE_STAFF)
+        actor.requireBusiness(businessId)
         require(name.isNotBlank()) { "Staff name cannot be empty" }
-        require(role in assignable) { "You cannot assign the ${role.name} role" }
+        // The caller's list can only narrow what the signed-in user may assign.
+        require(role in assignable && role in assignableRoles(actor.current())) {
+            "You cannot assign the ${role.name} role"
+        }
         requireValidPin(pin)
         db.businessDao().getById(businessId)
             ?: throw IllegalArgumentException("Business not found")
@@ -65,11 +76,15 @@ class StaffRepositoryImpl @Inject constructor(
         role: StaffRole,
         assignable: Set<StaffRole>
     ): Result<Unit> = runCatchingResult {
+        actor.require(Permission.MANAGE_STAFF)
         require(name.isNotBlank()) { "Staff name cannot be empty" }
         val existing = db.staffDao().getById(staffId)
             ?: throw IllegalArgumentException("Staff member not found")
+        actor.requireBusiness(existing.businessId)
         if (existing.role != role.name) {
-            require(role in assignable) { "You cannot assign the ${role.name} role" }
+            require(role in assignable && role in assignableRoles(actor.current())) {
+                "You cannot assign the ${role.name} role"
+            }
         }
         db.withTransaction {
             db.staffDao().update(
@@ -88,9 +103,11 @@ class StaffRepositoryImpl @Inject constructor(
 
     override suspend fun resetPin(staffId: Long, newPin: String): Result<Unit> =
         runCatchingResult {
+            actor.require(Permission.MANAGE_STAFF)
             requireValidPin(newPin)
             val existing = db.staffDao().getById(staffId)
                 ?: throw IllegalArgumentException("Staff member not found")
+            actor.requireBusiness(existing.businessId)
             val salt = PinHasher.generateSalt()
             db.staffDao().update(
                 existing.copy(
@@ -102,8 +119,10 @@ class StaffRepositoryImpl @Inject constructor(
         }
 
     override suspend fun archiveStaff(staffId: Long): Result<Unit> = runCatchingResult {
+        actor.require(Permission.MANAGE_STAFF)
         val existing = db.staffDao().getById(staffId)
             ?: throw IllegalArgumentException("Staff member not found")
+        actor.requireBusiness(existing.businessId)
         db.withTransaction {
             db.staffDao().archive(staffId)
             Outbox.enqueue(

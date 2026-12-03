@@ -1,5 +1,6 @@
 package com.bahikhata.app.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -48,7 +49,11 @@ data class InvoiceEntity(
     val notes: String? = null,
     val status: String = "ISSUED",
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** INVOICE or CREDIT_NOTE. */
+    @ColumnInfo(defaultValue = "INVOICE") val kind: String = "INVOICE",
+    /** For a credit note: the invoice it credits. */
+    val originalInvoiceId: Long? = null
 )
 
 @Entity(
@@ -71,5 +76,7 @@ data class InvoiceItemEntity(
     val quantityMilli: Long,
     val rateMinor: Long,
     val gstRateBps: Int,
-    val lineTotalMinor: Long
+    val lineTotalMinor: Long,
+    /** Stock item this line sells (or returns); null for free-text lines. */
+    val stockItemId: Long? = null
 )

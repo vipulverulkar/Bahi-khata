@@ -29,3 +29,9 @@ contra entries.
 - Blueprint §15 acceptance cases are unit-tested in `AccountingEngineTest`:
   customer 5000 − 2000 + 500 = 3500; supplier 10000 − 4000 + 500 = 5500;
   personal lent/borrowed 5000 − 2000 = 3000.
+- Bills: pakka (`INVOICE`) and kacha (`KACHA_BILL`) both post an ADJUSTMENT
+  charge for the grand total and move stock; cancelling reverses both.
+  Kacha forces GST 0 (no CGST/SGST/IGST, no inter-state, no place of
+  supply), keeps its own `KACHA/yy-yy/NNNN` sequence, counts as sales in
+  profit & loss, and is excluded from the GST summary. Credit notes apply
+  to either kind, capped at what is left on the bill.

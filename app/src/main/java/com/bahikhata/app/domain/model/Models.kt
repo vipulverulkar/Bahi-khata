@@ -56,7 +56,9 @@ data class Account(
     val notes: String? = null,
     val isActive: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** When the balance should be paid (start of day); null = no due date. */
+    val dueDate: Long? = null
 )
 
 data class LedgerTransaction(
@@ -77,7 +79,11 @@ data class LedgerTransaction(
     val isReversed: Boolean = false,
     val idempotencyKey: String? = null,
     /** Set on REVERSAL rows: the id of the original transaction being undone. */
-    val reversesTransactionId: Long? = null
+    val reversesTransactionId: Long? = null,
+    /** Staff member who recorded it; null for the owner. */
+    val createdByStaffId: Long? = null,
+    /** Who recorded it ([ActorLabel] value or a staff name); null on old rows. */
+    val createdBy: String? = null
 )
 
 /** A receipt/document file attached to a transaction. */
@@ -87,6 +93,33 @@ data class Attachment(
     val transactionId: Long,
     val filePath: String,
     val mimeType: String
+)
+
+/** Filters for the Entries list. Dates are inclusive millis. */
+data class EntryFilter(
+    val query: String = "",
+    val type: TransactionType? = null,
+    val mode: PaymentMode? = null,
+    val from: Long = 0L,
+    val to: Long = Long.MAX_VALUE
+)
+
+data class EntryListItem(
+    val transaction: LedgerTransaction,
+    val accountName: String
+)
+
+/** One activity-log row, newest first in the log screen. */
+data class AuditEntry(
+    val id: Long,
+    val action: String,
+    val accountName: String?,
+    /** [ActorLabel] value or staff name; null on rows from before v6. */
+    val actor: String?,
+    val previousValue: String?,
+    val newValue: String?,
+    val reason: String?,
+    val createdAt: Long
 )
 
 /** One row of a computed ledger: transaction plus its running balance. */

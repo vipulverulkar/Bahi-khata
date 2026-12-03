@@ -61,17 +61,28 @@ object PdfGenerator {
         }
 
         drawLine(business.name, titlePaint, 22f)
-        business.gstin?.let { drawLine("GSTIN: $it", smallPaint, 14f) }
-        drawLine("TAX INVOICE", headerPaint, 20f)
-        drawLine("Invoice: ${invoice.invoiceNumber}", bodyPaint)
+        val isKacha = invoice.kind == com.bahikhata.app.domain.model.InvoiceKind.KACHA_BILL
+        if (!isKacha) business.gstin?.let { drawLine("GSTIN: $it", smallPaint, 14f) }
+        val isCreditNote = invoice.kind == com.bahikhata.app.domain.model.InvoiceKind.CREDIT_NOTE
+        drawLine(
+            when {
+                isCreditNote -> "CREDIT NOTE"
+                isKacha -> "KACHA BILL (no GST)"
+                else -> "TAX INVOICE"
+            }, headerPaint, 20f
+        )
+        drawLine((if (isCreditNote) "Credit note: " else "Bill: ") + invoice.invoiceNumber, bodyPaint)
+        invoice.originalInvoiceNumber?.let { drawLine("Against invoice: $it", bodyPaint) }
         invoice.accountName?.let { drawLine("Bill to: $it", bodyPaint) }
         drawLine("Date: ${DateUtils.formatDay(invoice.issueDate)}", bodyPaint)
         invoice.dueDate?.let { drawLine("Due: ${DateUtils.formatDay(it)}", bodyPaint) }
-        invoice.placeOfSupply?.let { drawLine("Place of supply: $it", bodyPaint) }
-        drawLine(
-            if (invoice.isInterState) "Tax: IGST" else "Tax: CGST + SGST",
-            bodyPaint
-        )
+        if (!isKacha) {
+            invoice.placeOfSupply?.let { drawLine("Place of supply: $it", bodyPaint) }
+            drawLine(
+                if (invoice.isInterState) "Tax: IGST" else "Tax: CGST + SGST",
+                bodyPaint
+            )
+        }
         y += 6f
         drawLine("Item                 Qty      Rate     Taxable        Tax      Total", headerPaint)
         val currency = business.currencyCode
@@ -94,11 +105,13 @@ object PdfGenerator {
         y += 6f
         val t = invoice.totals
         drawLine("Subtotal: ${CurrencyFormatter.format(t.subtotalMinor, currency)}", bodyPaint)
-        if (invoice.isInterState) {
-            drawLine("IGST: ${CurrencyFormatter.format(t.igstMinor, currency)}", bodyPaint)
-        } else {
-            drawLine("CGST: ${CurrencyFormatter.format(t.cgstMinor, currency)}", bodyPaint)
-            drawLine("SGST: ${CurrencyFormatter.format(t.sgstMinor, currency)}", bodyPaint)
+        if (!isKacha) {
+            if (invoice.isInterState) {
+                drawLine("IGST: ${CurrencyFormatter.format(t.igstMinor, currency)}", bodyPaint)
+            } else {
+                drawLine("CGST: ${CurrencyFormatter.format(t.cgstMinor, currency)}", bodyPaint)
+                drawLine("SGST: ${CurrencyFormatter.format(t.sgstMinor, currency)}", bodyPaint)
+            }
         }
         if (t.roundOffMinor != 0L) {
             drawLine("Round off: ${CurrencyFormatter.format(t.roundOffMinor, currency)}", bodyPaint)

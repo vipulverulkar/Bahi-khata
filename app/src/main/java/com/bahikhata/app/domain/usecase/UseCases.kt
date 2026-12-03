@@ -74,10 +74,12 @@ class CreateInvoiceUseCase @Inject constructor(
         placeOfSupply: String?,
         isInterState: Boolean,
         notes: String?,
-        items: List<InvoiceItem>
+        items: List<InvoiceItem>,
+        kind: com.bahikhata.app.domain.model.InvoiceKind =
+            com.bahikhata.app.domain.model.InvoiceKind.INVOICE
     ): Result<Long> = invoices.createInvoice(
         businessId, accountId, issueDate, dueDate, placeOfSupply,
-        isInterState, notes, items
+        isInterState, notes, items, kind
     )
 }
 

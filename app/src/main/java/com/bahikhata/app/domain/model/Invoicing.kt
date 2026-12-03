@@ -22,8 +22,21 @@ data class InvoiceItem(
     /** Rate in paise. */
     val rateMinor: Long,
     /** GST rate in basis points (1800 = 18%). */
-    val gstRateBps: Int
+    val gstRateBps: Int,
+    /** Stock item sold on this line; its quantity moves with the invoice. */
+    val stockItemId: Long? = null
 )
+
+enum class InvoiceKind {
+    INVOICE,
+    KACHA_BILL,
+    CREDIT_NOTE;
+
+    companion object {
+        fun fromName(name: String): InvoiceKind =
+            values().firstOrNull { it.name == name } ?: INVOICE
+    }
+}
 
 data class InvoiceLineResult(
     val item: InvoiceItem,
@@ -62,7 +75,13 @@ data class Invoice(
     val notes: String? = null,
     val status: InvoiceStatus = InvoiceStatus.ISSUED,
     val items: List<InvoiceItem> = emptyList(),
-    val totals: InvoiceTotals = InvoiceTotals(0, 0, 0, 0, 0, 0)
+    val totals: InvoiceTotals = InvoiceTotals(0, 0, 0, 0, 0, 0),
+    val kind: InvoiceKind = InvoiceKind.INVOICE,
+    /** Credit notes: the invoice being credited. */
+    val originalInvoiceId: Long? = null,
+    val originalInvoiceNumber: String? = null,
+    /** Invoices: total of active credit notes issued against it. */
+    val creditedMinor: Long = 0L
 )
 
 data class InvoiceSummary(
@@ -71,5 +90,6 @@ data class InvoiceSummary(
     val accountName: String?,
     val grandTotalMinor: Long,
     val status: InvoiceStatus,
-    val issueDate: Long
+    val issueDate: Long,
+    val kind: InvoiceKind = InvoiceKind.INVOICE
 )

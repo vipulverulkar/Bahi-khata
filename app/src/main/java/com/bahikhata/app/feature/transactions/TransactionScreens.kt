@@ -244,10 +244,19 @@ fun AddTransactionScreen(
 @Composable
 fun EntriesScreen(
     viewModel: EntriesViewModel = hiltViewModel(),
-    onAddTransaction: (String) -> Unit
+    onAddTransaction: (String) -> Unit,
+    onOpenLedger: (Long) -> Unit = {}
 ) {
-    val recent by viewModel.recent.collectAsState()
+    val entries by viewModel.entries.collectAsState()
     val format by viewModel.format.collectAsState()
+    val query by viewModel.query.collectAsState()
+    val type by viewModel.type.collectAsState()
+    val mode by viewModel.mode.collectAsState()
+    val range by viewModel.range.collectAsState()
+    val limit by viewModel.limit.collectAsState()
+    val filtered by viewModel.filtered.collectAsState()
+    val allLabel = stringResource(R.string.all)
+    val context = LocalContext.current
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -270,26 +279,105 @@ fun EntriesScreen(
                 modifier = Modifier.weight(1f)
             ) { Text(stringResource(R.string.money_paid)) }
         }
+        OutlinedTextField(
+            value = query,
+            onValueChange = viewModel::setQuery,
+            label = { Text(stringResource(R.string.search_entries)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("entries_search")
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            EntryRange.values().forEach { r ->
+                androidx.compose.material3.FilterChip(
+                    selected = r == range,
+                    onClick = { viewModel.setRange(r) },
+                    label = {
+                        Text(
+                            stringResource(
+                                when (r) {
+                                    EntryRange.ALL -> R.string.range_all
+                                    EntryRange.TODAY -> R.string.range_today
+                                    EntryRange.WEEK -> R.string.range_week
+                                    EntryRange.MONTH -> R.string.range_month
+                                }
+                            )
+                        )
+                    }
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            DropDownField(
+                value = type?.label() ?: allLabel,
+                label = stringResource(R.string.entry_type),
+                options = listOf<TransactionType?>(null) + TransactionType.values(),
+                optionLabel = { it?.let { t -> context.getString(t.labelRes()) } ?: allLabel },
+                onSelect = viewModel::setType,
+                modifier = Modifier.weight(1f)
+            )
+            DropDownField(
+                value = mode?.label() ?: allLabel,
+                label = stringResource(R.string.payment_mode),
+                options = listOf<PaymentMode?>(null) + PaymentMode.values(),
+                optionLabel = { it?.let { m -> context.getString(m.labelRes()) } ?: allLabel },
+                onSelect = viewModel::setMode,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (filtered) {
+            androidx.compose.material3.TextButton(onClick = viewModel::clearFilters) {
+                Text(stringResource(R.string.clear_filters))
+            }
+        }
+        if (entries.isEmpty()) {
+            com.bahikhata.app.core.designsystem.EmptyState()
+        }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(recent, key = { it.id }) { tx ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+            items(entries, key = { it.transaction.id }) { item ->
+                val tx = item.transaction
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenLedger(tx.accountId) }
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(tx.description ?: tx.type.label())
+                            Text(item.accountName, fontWeight = FontWeight.SemiBold)
                             Text(
-                                DateUtils.formatDay(tx.transactionDate, pattern = format.dateFormat),
+                                (tx.description ?: tx.type.label()) + " · " + tx.paymentMode.label(),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                DateUtils.formatDay(tx.transactionDate, pattern = format.dateFormat) +
+                                    com.bahikhata.app.core.designsystem.byLine(tx.createdBy) +
+                                    if (tx.isReversed) " · " + stringResource(R.string.reversed) else "",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                         AmountText(
-                            paise = if (tx.type == TransactionType.RECEIVED) tx.amount.paise
-                            else -tx.amount.paise,
+                            paise = when (tx.type) {
+                                TransactionType.RECEIVED -> tx.amount.paise
+                                TransactionType.PAID -> -tx.amount.paise
+                                else -> tx.amount.paise
+                            },
                             currencyCode = format.currencyCode
                         )
                     }
+                }
+            }
+            if (entries.size >= limit) {
+                item {
+                    androidx.compose.material3.TextButton(
+                        onClick = viewModel::loadMore,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.load_more)) }
                 }
             }
         }

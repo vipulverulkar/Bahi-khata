@@ -37,6 +37,7 @@ import javax.inject.Singleton
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import com.bahikhata.app.domain.model.require
 
 // ---------------------------------------------------------------- payload v2
 
@@ -96,7 +97,8 @@ internal data class AccountB(
     val notes: String? = null,
     val isActive: Boolean = true,
     val createdAt: Long = 0L,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    val dueDate: Long? = null
 )
 
 @Serializable
@@ -116,7 +118,9 @@ internal data class TransactionB(
     val version: Int = 1,
     val isReversed: Boolean = false,
     val idempotencyKey: String? = null,
-    val reversesUuid: String? = null
+    val reversesUuid: String? = null,
+    val createdByStaffUuid: String? = null,
+    val createdBy: String? = null
 )
 
 @Serializable
@@ -136,7 +140,8 @@ internal data class InvoiceItemB(
     val quantityMilli: Long,
     val rateMinor: Long,
     val gstRateBps: Int,
-    val lineTotalMinor: Long
+    val lineTotalMinor: Long,
+    val stockItemUuid: String? = null
 )
 
 @Serializable
@@ -159,7 +164,9 @@ internal data class InvoiceB(
     val status: String = "ISSUED",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
-    val items: List<InvoiceItemB> = emptyList()
+    val items: List<InvoiceItemB> = emptyList(),
+    val kind: String = "INVOICE",
+    val originalUuid: String? = null
 )
 
 @Serializable
@@ -210,7 +217,8 @@ internal data class AuditB(
     val previousValue: String? = null,
     val newValue: String? = null,
     val reason: String? = null,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val actor: String? = null
 )
 
 // ------------------------------------------------------- legacy v1 payload
@@ -282,7 +290,9 @@ class PasswordRequiredException : Exception("Backup password required")
 class BackupManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val db: BahiKhataDatabase,
-    private val passwordStore: BackupPasswordStore
+    private val passwordStore: BackupPasswordStore,
+    private val actor: com.bahikhata.app.domain.model.ActorSource =
+        com.bahikhata.app.domain.model.ActorSource.OWNER
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -353,6 +363,12 @@ class BackupManager @Inject constructor(
         val accountUuid = accounts.associate { it.id to it.uuid }
         val transactions = businesses.flatMap { db.transactionDao().listAllByBusiness(it.id) }
         val txUuid = transactions.associate { it.id to it.uuid }
+        val staffUuid = businesses.flatMap { db.staffDao().listAllByBusiness(it.id) }
+            .associate { it.id to it.uuid }
+        val stockUuid = businesses.flatMap { db.stockDao().listAllByBusiness(it.id) }
+            .associate { it.id to it.uuid }
+        val invoiceUuid = businesses.flatMap { db.invoiceDao().listWithItemsByBusiness(it.id) }
+            .associate { it.invoice.id to it.invoice.uuid }
 
         val businessB = businesses.map { b ->
             val logo = b.logoPath?.let(::File)?.takeIf { it.isFile }
@@ -396,7 +412,8 @@ class BackupManager @Inject constructor(
                     name = a.name, relationshipType = a.relationshipType, phone = a.phone,
                     email = a.email, address = a.address,
                     openingBalanceMinor = a.openingBalanceMinor, notes = a.notes,
-                    isActive = a.isActive, createdAt = a.createdAt, updatedAt = a.updatedAt
+                    isActive = a.isActive, createdAt = a.createdAt, updatedAt = a.updatedAt,
+                    dueDate = a.dueDate
                 )
             },
             transactions = transactions.mapNotNull { t ->
@@ -410,7 +427,9 @@ class BackupManager @Inject constructor(
                     notes = t.notes, createdAt = t.createdAt, updatedAt = t.updatedAt,
                     version = t.version, isReversed = t.isReversed,
                     idempotencyKey = t.idempotencyKey,
-                    reversesUuid = t.reversesTransactionId?.let { txUuid[it] }
+                    reversesUuid = t.reversesTransactionId?.let { txUuid[it] },
+                    createdByStaffUuid = t.createdByStaffId?.let { staffUuid[it] },
+                    createdBy = t.createdBy
                 )
             },
             attachments = attachments,
@@ -430,9 +449,12 @@ class BackupManager @Inject constructor(
                         items = w.items.map {
                             InvoiceItemB(
                                 it.description, it.hsnCode, it.quantityMilli, it.rateMinor,
-                                it.gstRateBps, it.lineTotalMinor
+                                it.gstRateBps, it.lineTotalMinor,
+                                stockItemUuid = it.stockItemId?.let { id -> stockUuid[id] }
                             )
-                        }
+                        },
+                        kind = i.kind,
+                        originalUuid = i.originalInvoiceId?.let { invoiceUuid[it] }
                     )
                 }
             },
@@ -466,7 +488,8 @@ class BackupManager @Inject constructor(
                         accountUuid = a.accountId?.let { accountUuid[it] },
                         transactionUuid = a.transactionId?.let { txUuid[it] },
                         action = a.action, previousValue = a.previousValue,
-                        newValue = a.newValue, reason = a.reason, createdAt = a.createdAt
+                        newValue = a.newValue, reason = a.reason, createdAt = a.createdAt,
+                        actor = a.actor
                     )
                 }
             }
@@ -561,6 +584,9 @@ class BackupManager @Inject constructor(
      * number of records added.
      */
     suspend fun restoreBackup(file: File, password: CharArray? = null): Int {
+        // Restore adds records in bulk, so it needs the backup permission
+        // whatever screen it is called from.
+        actor.require(com.bahikhata.app.domain.model.Permission.BACKUP_RESTORE)
         if (!needsPassword(file)) return restore(legacyPayload(file), emptyMap())
         val secret = password ?: passwordStore.get() ?: throw PasswordRequiredException()
         val staging = File(context.cacheDir, "restore_${System.currentTimeMillis()}").apply { mkdirs() }
@@ -662,7 +688,7 @@ class BackupManager @Inject constructor(
                         email = a.email, address = a.address,
                         openingBalanceMinor = a.openingBalanceMinor, notes = a.notes,
                         isActive = a.isActive, createdAt = a.createdAt.orNow(),
-                        updatedAt = a.updatedAt.orNow()
+                        updatedAt = a.updatedAt.orNow(), dueDate = a.dueDate
                     )
                 )
                 Outbox.enqueue(db, businessId, Outbox.ACCOUNT, a.uuid, Outbox.CREATE)
@@ -670,6 +696,48 @@ class BackupManager @Inject constructor(
                 imported++
                 id
             }
+        }
+        // Stock and staff first: invoice lines and entries point at them.
+        val stockIds = mutableMapOf<String, Long>()
+        val staffIds = mutableMapOf<String, Long>()
+        for (s in payload.stockItems) {
+            val businessId = businessIds[s.businessUuid] ?: continue
+            db.stockDao().getItemByUuid(s.uuid)?.let { stockIds[s.uuid] = it.id; continue }
+            val itemId = db.stockDao().insertItem(
+                StockItemEntity(
+                    uuid = s.uuid, businessId = businessId, name = s.name, sku = s.sku,
+                    unit = s.unit, quantityMilli = s.quantityMilli,
+                    reorderLevelMilli = s.reorderLevelMilli, saleRateMinor = s.saleRateMinor,
+                    notes = s.notes, isActive = s.isActive, createdAt = s.createdAt.orNow(),
+                    updatedAt = s.updatedAt.orNow()
+                )
+            )
+            for (m in s.movements) {
+                db.stockDao().insertMovement(
+                    StockMovementEntity(
+                        itemId = itemId, deltaMilli = m.deltaMilli,
+                        resultingMilli = m.resultingMilli, reason = m.reason,
+                        createdAt = m.createdAt.orNow()
+                    )
+                )
+            }
+            stockIds[s.uuid] = itemId
+            Outbox.enqueue(db, businessId, Outbox.STOCK_ITEM, s.uuid, Outbox.CREATE)
+            imported++
+        }
+        for (s in payload.staff) {
+            val businessId = businessIds[s.businessUuid] ?: continue
+            db.staffDao().getByUuid(s.uuid)?.let { staffIds[s.uuid] = it.id; continue }
+            staffIds[s.uuid] = db.staffDao().insert(
+                StaffEntity(
+                    uuid = s.uuid, businessId = businessId, name = s.name, phone = s.phone,
+                    role = s.role, pinHash = s.pinHash, pinSalt = s.pinSalt,
+                    isActive = s.isActive, createdAt = s.createdAt.orNow(),
+                    updatedAt = s.updatedAt.orNow()
+                )
+            )
+            Outbox.enqueue(db, businessId, Outbox.STAFF, s.uuid, Outbox.CREATE)
+            imported++
         }
         val txIds = mutableMapOf<String, Long>()
         val newTx = mutableSetOf<String>()
@@ -692,7 +760,9 @@ class BackupManager @Inject constructor(
                     referenceNumber = t.referenceNumber, description = t.description,
                     notes = t.notes, createdAt = t.createdAt.orNow(),
                     updatedAt = t.updatedAt.orNow(), version = t.version,
-                    isReversed = t.isReversed, idempotencyKey = t.idempotencyKey
+                    isReversed = t.isReversed, idempotencyKey = t.idempotencyKey,
+                    createdByStaffId = t.createdByStaffUuid?.let { staffIds[it] },
+                    createdBy = t.createdBy
                 )
             )
             Outbox.enqueue(db, businessId, Outbox.TRANSACTION, t.uuid, Outbox.CREATE)
@@ -724,9 +794,11 @@ class BackupManager @Inject constructor(
                 )
             )
         }
+        val invoiceIds = mutableMapOf<String, Long>()
+        val invoiceLinks = mutableListOf<Pair<Long, String>>()
         for (i in payload.invoices) {
             val businessId = businessIds[i.businessUuid] ?: continue
-            if (db.invoiceDao().getByUuid(i.uuid) != null) continue
+            db.invoiceDao().getByUuid(i.uuid)?.let { invoiceIds[i.uuid] = it.id; continue }
             val invoiceId = db.invoiceDao().insertInvoice(
                 InvoiceEntity(
                     uuid = i.uuid, businessId = businessId,
@@ -737,9 +809,11 @@ class BackupManager @Inject constructor(
                     subtotalMinor = i.subtotalMinor, taxMinor = i.taxMinor,
                     grandTotalMinor = i.grandTotalMinor, roundOffMinor = i.roundOffMinor,
                     notes = i.notes, status = i.status, createdAt = i.createdAt.orNow(),
-                    updatedAt = i.updatedAt.orNow()
+                    updatedAt = i.updatedAt.orNow(), kind = i.kind
                 )
             )
+            invoiceIds[i.uuid] = invoiceId
+            i.originalUuid?.let { invoiceLinks += invoiceId to it }
             if (i.items.isNotEmpty()) {
                 db.invoiceDao().insertItems(
                     i.items.map {
@@ -747,7 +821,8 @@ class BackupManager @Inject constructor(
                             invoiceId = invoiceId, description = it.description,
                             hsnCode = it.hsnCode, quantityMilli = it.quantityMilli,
                             rateMinor = it.rateMinor, gstRateBps = it.gstRateBps,
-                            lineTotalMinor = it.lineTotalMinor
+                            lineTotalMinor = it.lineTotalMinor,
+                            stockItemId = it.stockItemUuid?.let { u -> stockIds[u] }
                         )
                     }
                 )
@@ -755,43 +830,12 @@ class BackupManager @Inject constructor(
             Outbox.enqueue(db, businessId, Outbox.INVOICE, i.uuid, Outbox.CREATE)
             imported++
         }
-        for (s in payload.stockItems) {
-            val businessId = businessIds[s.businessUuid] ?: continue
-            if (db.stockDao().getItemByUuid(s.uuid) != null) continue
-            val itemId = db.stockDao().insertItem(
-                StockItemEntity(
-                    uuid = s.uuid, businessId = businessId, name = s.name, sku = s.sku,
-                    unit = s.unit, quantityMilli = s.quantityMilli,
-                    reorderLevelMilli = s.reorderLevelMilli, saleRateMinor = s.saleRateMinor,
-                    notes = s.notes, isActive = s.isActive, createdAt = s.createdAt.orNow(),
-                    updatedAt = s.updatedAt.orNow()
-                )
-            )
-            for (m in s.movements) {
-                db.stockDao().insertMovement(
-                    StockMovementEntity(
-                        itemId = itemId, deltaMilli = m.deltaMilli,
-                        resultingMilli = m.resultingMilli, reason = m.reason,
-                        createdAt = m.createdAt.orNow()
-                    )
-                )
+        // Credit notes point at their invoice; link once all are in.
+        for ((id, originalUuid) in invoiceLinks) {
+            val originalId = invoiceIds[originalUuid] ?: continue
+            db.invoiceDao().getInvoiceWithItems(id)?.invoice?.let {
+                db.invoiceDao().updateInvoice(it.copy(originalInvoiceId = originalId))
             }
-            Outbox.enqueue(db, businessId, Outbox.STOCK_ITEM, s.uuid, Outbox.CREATE)
-            imported++
-        }
-        for (s in payload.staff) {
-            val businessId = businessIds[s.businessUuid] ?: continue
-            if (db.staffDao().getByUuid(s.uuid) != null) continue
-            db.staffDao().insert(
-                StaffEntity(
-                    uuid = s.uuid, businessId = businessId, name = s.name, phone = s.phone,
-                    role = s.role, pinHash = s.pinHash, pinSalt = s.pinSalt,
-                    isActive = s.isActive, createdAt = s.createdAt.orNow(),
-                    updatedAt = s.updatedAt.orNow()
-                )
-            )
-            Outbox.enqueue(db, businessId, Outbox.STAFF, s.uuid, Outbox.CREATE)
-            imported++
         }
         // Audit rows have no identity of their own: bring them back only
         // for records this restore created, so repeats never duplicate.
@@ -809,7 +853,8 @@ class BackupManager @Inject constructor(
                     accountId = a.accountUuid?.let { accountIds[it] },
                     transactionId = a.transactionUuid?.let { txIds[it] },
                     action = a.action, previousValue = a.previousValue,
-                    newValue = a.newValue, reason = a.reason, createdAt = a.createdAt.orNow()
+                    newValue = a.newValue, reason = a.reason, createdAt = a.createdAt.orNow(),
+                    actor = a.actor
                 )
             )
         }

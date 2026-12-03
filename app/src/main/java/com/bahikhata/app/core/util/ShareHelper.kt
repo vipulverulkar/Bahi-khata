@@ -21,8 +21,29 @@ object ShareHelper {
         context.startActivity(Intent.createChooser(intent, null))
     }
 
-    fun openWhatsApp(context: Context, phone: String?, message: String) {
+    /**
+     * wa.me needs the international form. A plain 10-digit (or 0-prefixed)
+     * number is taken as Indian, the app's home market.
+     */
+    fun whatsAppDigits(phone: String?): String {
         val digits = phone?.filter { it.isDigit() }.orEmpty()
+        return when {
+            digits.length == 10 -> "91$digits"
+            digits.length == 11 && digits.startsWith("0") -> "91" + digits.drop(1)
+            else -> digits
+        }
+    }
+
+    fun openSms(context: Context, phone: String?, message: String) {
+        val to = phone?.filter { it.isDigit() || it == '+' }.orEmpty()
+        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$to")).apply {
+            putExtra("sms_body", message)
+        }
+        context.startActivity(intent)
+    }
+
+    fun openWhatsApp(context: Context, phone: String?, message: String) {
+        val digits = whatsAppDigits(phone)
         val base = if (digits.isNotBlank()) {
             "https://wa.me/$digits?text=${Uri.encode(message)}"
         } else {

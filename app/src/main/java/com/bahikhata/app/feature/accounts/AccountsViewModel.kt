@@ -161,13 +161,14 @@ class AddEditAccountViewModel @Inject constructor(
         address: String?,
         openingPaise: Long,
         notes: String?,
-        onSaved: () -> Unit
+        onSaved: () -> Unit,
+        dueDate: Long? = null
     ) {
         if (_saving.value) return
         _saving.value = true
         viewModelScope.launch {
             try {
-                saveInternal(name, relationship, phone, email, address, openingPaise, notes, onSaved)
+                saveInternal(name, relationship, phone, email, address, openingPaise, notes, onSaved, dueDate)
             } finally {
                 _saving.value = false
             }
@@ -182,7 +183,8 @@ class AddEditAccountViewModel @Inject constructor(
         address: String?,
         openingPaise: Long,
         notes: String?,
-        onSaved: () -> Unit
+        onSaved: () -> Unit,
+        dueDate: Long?
     ) {
         run {
             val businessId = settings.getActiveBusinessId()
@@ -205,7 +207,8 @@ class AddEditAccountViewModel @Inject constructor(
                     notes = notes?.trim()?.ifBlank { null },
                     isActive = true,
                     createdAt = current?.createdAt ?: System.currentTimeMillis(),
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = System.currentTimeMillis(),
+                    dueDate = dueDate?.let { com.bahikhata.app.core.util.DateUtils.startOfDay(it) }
                 )
             )
             when (result) {
